@@ -1,0 +1,116 @@
+# substrait-typescript
+
+Build, validate, read, and write Substrait plans with a TypeScript model and
+protobuf serialization. The package targets the pinned Substrait v0.109.1
+schema and includes generated TypeScript bindings for the complete protocol.
+
+## Install
+
+The package requires Node.js 22.15 or newer:
+
+```sh
+npm install substrait-typescript
+```
+
+## Quickstart
+
+Create a plan that reads a table and projects two columns:
+
+```ts
+import {
+  decodePlan,
+  encodePlan,
+  fieldReference,
+  i64Type,
+  namedStruct,
+  namedTableRead,
+  planFromRoots,
+  project,
+  stringType,
+} from "substrait-typescript";
+
+const input = namedTableRead(
+  ["analytics", "events"],
+  namedStruct([
+    { name: "event", type: stringType() },
+    { name: "event_id", type: i64Type() },
+  ]),
+);
+
+const plan = planFromRoots([
+  {
+    input: project(input, [fieldReference(0), fieldReference(1)]),
+    names: ["event", "event_id"],
+  },
+]);
+
+const bytes = encodePlan(plan);
+const restored = decodePlan(bytes);
+console.log(restored.version?.minor); // 109
+```
+
+`planFromRoots` supplies the current spec version and the default plan execution
+behavior. Use `createPlan` and `planRoot` to add plan metadata, extensions,
+detached expressions, or detached relations.
+
+## Types, expressions, and relations
+
+The authored TypeScript model maps every top-level type, expression, and
+relation variant in the pinned schema. Constructors are provided for primitive
+and nested types, literals, field references, scalar functions, and the common
+logical relations: named table reads, filters, projects, fetches, joins, cross
+joins, sorts, aggregates, and set operations. Literal type variations and
+nested field paths are retained during conversion. For nested schemas, pass the
+complete depth-first field-name list through the `namedStruct` `names` option.
+This follows Substrait's schema order, including map keys before map values.
+
+The remaining expression and relation variants use schema-discriminated nodes
+with their exact generated TypeScript payloads. `wireExpression` and
+`wireRelation` create these nodes directly, and `expressionFromProto` and
+`relationFromProto` retain each recognized variant when reading a plan. Import
+`Proto` from the package root for message schemas and enums, or import
+individual generated bindings from `substrait-typescript/proto`.
+
+Plan and extended-expression documents support binary and Protobuf JSON
+conversion. `createExtendedExpression`, `expressionReference`, and
+`measureReference` build standalone expression documents with schemas,
+extensions, and detached trees.
+
+## Protobuf JSON
+
+Use Protobuf JSON for readable plans and standalone extended expressions:
+
+```ts
+import { parsePlanJson, stringifyPlanJson } from "substrait-typescript";
+
+const json = stringifyPlanJson(plan, 2);
+const restored = parsePlanJson(json);
+```
+
+`stringifyExtendedExpressionJson` and `parseExtendedExpressionJson` provide the
+same workflow for standalone expressions.
+
+## Validation
+
+`validatePlan` returns path-specific issues. `assertValidPlan` throws a
+`PlanValidationError` when validation finds problems.
+
+## Development
+
+```sh
+npm ci
+npm run build
+npm test
+npm run test:coverage
+npm run proto:check
+```
+
+The local coverage command checks 95% lines, statements, functions, and branches
+for the authored runtime modules. Generated protobuf bindings are excluded from
+those totals. The Substrait schema sources and pinned version are included under
+`proto/`. Generate TypeScript bindings from those schemas with
+`npm run proto:generate`.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).

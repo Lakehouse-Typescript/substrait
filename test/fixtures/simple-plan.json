@@ -1,0 +1,30 @@
+{
+  "version": {
+    "majorNumber": 0,
+    "minorNumber": 109,
+    "patchNumber": 1,
+    "producer": "wire-fixture"
+  },
+  "executionBehavior": {
+    "variableEvalMode": "VARIABLE_EVALUATION_MODE_PER_PLAN"
+  },
+  "relations": [
+    {
+      "root": {
+        "input": {
+          "read": {
+            "baseSchema": {
+              "names": ["id"],
+              "struct": {
+                "nullability": "NULLABILITY_REQUIRED",
+                "types": [{ "i64": { "nullability": "NULLABILITY_REQUIRED" } }]
+              }
+            },
+            "namedTable": { "names": ["demo", "events"] }
+          }
+        },
+        "names": ["id"]
+      }
+    }
+  ]
+}

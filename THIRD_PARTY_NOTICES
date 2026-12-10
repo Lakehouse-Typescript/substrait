@@ -1,0 +1,11 @@
+Substrait protocol definitions
+Copyright The Substrait Project Developers.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+Protocol Buffers runtime
+@bufbuild/protobuf is licensed under the Apache License, Version 2.0.
+
+Generated Substrait bindings
+The generated TypeScript files in src/proto are derived from the protocol
+definitions in proto/substrait and are licensed under the Apache License,
+Version 2.0.

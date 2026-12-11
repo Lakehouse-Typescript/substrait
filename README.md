@@ -1,4 +1,4 @@
-# substrait-typescript
+# substrait
 
 Build, validate, read, and write Substrait plans with a TypeScript model and
 protobuf serialization. The package targets the pinned Substrait v0.109.1
@@ -9,7 +9,7 @@ schema and includes generated TypeScript bindings for the complete protocol.
 The package requires Node.js 22.15 or newer:
 
 ```sh
-npm install substrait-typescript
+npm install substrait
 ```
 
 ## Quickstart
@@ -27,7 +27,7 @@ import {
   planFromRoots,
   project,
   stringType,
-} from "substrait-typescript";
+} from "substrait";
 
 const input = namedTableRead(
   ["analytics", "events"],
@@ -69,7 +69,7 @@ with their exact generated TypeScript payloads. `wireExpression` and
 `wireRelation` create these nodes directly, and `expressionFromProto` and
 `relationFromProto` retain each recognized variant when reading a plan. Import
 `Proto` from the package root for message schemas and enums, or import
-individual generated bindings from `substrait-typescript/proto`.
+individual generated bindings from `substrait/proto`.
 
 Plan and extended-expression documents support binary and Protobuf JSON
 conversion. `createExtendedExpression`, `expressionReference`, and
@@ -81,7 +81,7 @@ extensions, and detached trees.
 Use Protobuf JSON for readable plans and standalone extended expressions:
 
 ```ts
-import { parsePlanJson, stringifyPlanJson } from "substrait-typescript";
+import { parsePlanJson, stringifyPlanJson } from "substrait";
 
 const json = stringifyPlanJson(plan, 2);
 const restored = parsePlanJson(json);

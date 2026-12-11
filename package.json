@@ -1,5 +1,5 @@
 {
-  "name": "substrait-typescript",
+  "name": "substrait",
   "version": "0.1.0",
   "description": "Typed Substrait plans and protobuf serialization for TypeScript and JavaScript.",
   "repository": {

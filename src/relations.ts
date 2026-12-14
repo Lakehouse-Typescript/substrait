@@ -12,6 +12,7 @@ import {
   ReadRel_NamedTableSchema,
   ReadRelSchema,
   RelCommonSchema,
+  RelCommon_EmitSchema,
   RelSchema,
   SetRel_SetOp,
   SetRelSchema,
@@ -568,6 +569,19 @@ export function namedTableRead(
 
 export function filter(input: RelationNode, condition: Expression, options: RelationOptions = {}): RelationNode {
   return { kind: "filter", input, condition, ...options };
+}
+
+/** Select relation output fields and their order with Substrait RelCommon.emit. */
+export function emitFields(outputMapping: readonly number[]): ProtoRelCommon {
+  if (outputMapping.some((index) => !Number.isSafeInteger(index) || index < 0 || index > 0x7fff_ffff)) {
+    throw new RangeError("Substrait emit output mapping must contain non-negative INT32 ordinals.");
+  }
+  return create(RelCommonSchema, {
+    emitKind: {
+      case: "emit",
+      value: create(RelCommon_EmitSchema, { outputMapping: [...outputMapping] }),
+    },
+  });
 }
 
 export function project(input: RelationNode, expressions: readonly Expression[], options: RelationOptions = {}): RelationNode {

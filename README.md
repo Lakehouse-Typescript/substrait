@@ -19,6 +19,7 @@ Create a plan that reads a table and projects two columns:
 ```ts
 import {
   decodePlan,
+  emitFields,
   encodePlan,
   fieldReference,
   i64Type,
@@ -39,7 +40,9 @@ const input = namedTableRead(
 
 const plan = planFromRoots([
   {
-    input: project(input, [fieldReference(0), fieldReference(1)]),
+    input: project(input, [fieldReference(0), fieldReference(1)], {
+      common: emitFields([2, 3]),
+    }),
     names: ["event", "event_id"],
   },
 ]);
@@ -52,6 +55,9 @@ console.log(restored.version?.minor); // 109
 `planFromRoots` supplies the current spec version and the default plan execution
 behavior. Use `createPlan` and `planRoot` to add plan metadata, extensions,
 detached expressions, or detached relations.
+
+Substrait projects append expressions to their input fields. `emitFields([2, 3])`
+selects the two appended values for this example's output.
 
 ## Types, expressions, and relations
 

@@ -393,7 +393,8 @@ message AggregateRel {
   substrait.extensions.AdvancedExtension advanced_extension = 10;
 
   message Grouping {
-    reserved 1;
+    // Older producers include expressions directly in each grouping.
+    repeated Expression grouping_expressions = 1 [deprecated = true];
 
     // A list of zero or more references to grouping expressions, i.e., indices
     // into the `grouping_expression` list.

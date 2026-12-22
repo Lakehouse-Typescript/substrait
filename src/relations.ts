@@ -143,6 +143,7 @@ export interface AggregateRelation extends RelationOptions {
   input: RelationNode;
   groupings: readonly (readonly number[])[];
   groupingExpressions: readonly Expression[];
+  legacyGroupingExpressions?: readonly (readonly Expression[])[];
   measures: readonly AggregateMeasureNode[];
 }
 
@@ -415,8 +416,11 @@ export function relationToProto(relation: RelationNode): ProtoRel {
             common,
             advancedExtension,
             input: relationToProto(relation.input),
-            groupings: relation.groupings.map((references) =>
-              create(AggregateRel_GroupingSchema, { expressionReferences: [...references] }),
+            groupings: relation.groupings.map((references, index) =>
+              create(AggregateRel_GroupingSchema, {
+                expressionReferences: [...references],
+                groupingExpressions: relation.legacyGroupingExpressions?.[index]?.map(expressionToProto) ?? [],
+              }),
             ),
             groupingExpressions: relation.groupingExpressions.map(expressionToProto),
             measures: relation.measures.map((measure) =>
@@ -531,11 +535,26 @@ export function relationFromProto(relation: ProtoRel): RelationNode {
   }
   if (rel.case === "aggregate" && rel.value.input) {
     if (rel.value.measures.some((measure) => !measure.measure)) return wireRelation("aggregate", rel.value);
+    const groupingExpressions = rel.value.groupingExpressions.map(expressionFromProto);
+    const legacyGroupingExpressions = rel.value.groupings.map((grouping) =>
+      grouping.groupingExpressions.map(expressionFromProto),
+    );
+    const groupings = rel.value.groupings.map((grouping, index) => {
+      if (grouping.expressionReferences.length || !legacyGroupingExpressions[index]?.length) {
+        return [...grouping.expressionReferences];
+      }
+      return legacyGroupingExpressions[index]!.map((expression) => {
+        const reference = groupingExpressions.length;
+        groupingExpressions.push(expression);
+        return reference;
+      });
+    });
     return {
       kind: "aggregate",
       input: relationFromProto(rel.value.input),
-      groupings: rel.value.groupings.map((grouping) => [...grouping.expressionReferences]),
-      groupingExpressions: rel.value.groupingExpressions.map(expressionFromProto),
+      groupings,
+      groupingExpressions,
+      ...(legacyGroupingExpressions.some((grouping) => grouping.length) && { legacyGroupingExpressions }),
       measures: rel.value.measures.map((measure) => ({
         function: measure.measure!,
         filter: measure.filter ? expressionFromProto(measure.filter) : undefined,

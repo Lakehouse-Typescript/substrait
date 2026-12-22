@@ -6,6 +6,7 @@ import {
   toJson,
   type JsonValue,
 } from "@bufbuild/protobuf";
+import { jsonRegistry, stringifyProtoJson, type SubstraitJsonOptions } from "./proto-json.js";
 import {
   ExecutionBehaviorSchema,
   ExecutionBehavior_VariableEvaluationMode,
@@ -256,20 +257,20 @@ export function decodePlan(bytes: Uint8Array): PlanDocument {
   return planFromProto(fromBinary(PlanSchema, bytes));
 }
 
-export function planToJson(plan: PlanDocument): PlanJson {
-  return toJson(PlanSchema, planToProto(plan));
+export function planToJson(plan: PlanDocument, options?: SubstraitJsonOptions): PlanJson {
+  return toJson(PlanSchema, planToProto(plan), { registry: jsonRegistry(options) }) as PlanJson;
 }
 
-export function planFromJson(value: PlanJson | JsonValue): PlanDocument {
-  return planFromProto(fromJson(PlanSchema, value as JsonValue));
+export function planFromJson(value: PlanJson | JsonValue, options?: SubstraitJsonOptions): PlanDocument {
+  return planFromProto(fromJson(PlanSchema, value as JsonValue, { registry: jsonRegistry(options) }));
 }
 
-export function stringifyPlanJson(plan: PlanDocument, indent?: number): string {
-  return JSON.stringify(planToJson(plan), null, indent);
+export function stringifyPlanJson(plan: PlanDocument, indent?: number, options?: SubstraitJsonOptions): string {
+  return stringifyProtoJson(planToJson(plan, options) as JsonValue, indent);
 }
 
-export function parsePlanJson(json: string): PlanDocument {
-  return planFromJson(JSON.parse(json) as JsonValue);
+export function parsePlanJson(json: string, options?: SubstraitJsonOptions): PlanDocument {
+  return planFromJson(JSON.parse(json) as JsonValue, options);
 }
 
 export type { PlanJson, ProtoRel };

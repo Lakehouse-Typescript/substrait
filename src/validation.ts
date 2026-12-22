@@ -1,7 +1,7 @@
-import { expressionToProto, type Expression } from "./expressions.js";
+import { expressionFromProto, expressionToProto, type Expression } from "./expressions.js";
 import type { PlanDocument, PlanRelation } from "./plan.js";
 import { relationToProto, type RelationNode } from "./relations.js";
-import type { NamedStructNode, SubstraitType } from "./types.js";
+import { namedStructFromProto, typeFromProto, type NamedStructNode, type SubstraitType } from "./types.js";
 import { ExecutionBehavior_VariableEvaluationMode } from "./proto/index.js";
 
 export interface PlanValidationIssue {
@@ -29,17 +29,18 @@ function validI16(value: number): boolean {
 function nestedNamedFieldCount(
   type: SubstraitType | undefined,
   activeTypes = new WeakSet<object>(),
+  depth = 0,
 ): number {
-  if (!type || typeof type !== "object" || activeTypes.has(type)) return 0;
+  if (depth > 512 || !type || typeof type !== "object" || activeTypes.has(type)) return 0;
   activeTypes.add(type);
   let count = 0;
   if (type.kind === "struct" && Array.isArray(type.types)) {
-    count = type.types.reduce((total, child) => total + 1 + nestedNamedFieldCount(child, activeTypes), 0);
+    count = type.types.reduce((total, child) => total + 1 + nestedNamedFieldCount(child, activeTypes, depth + 1), 0);
   } else if (type.kind === "list") {
-    count = nestedNamedFieldCount(type.valueType, activeTypes);
+    count = nestedNamedFieldCount(type.valueType, activeTypes, depth + 1);
   } else if (type.kind === "map") {
-    count = nestedNamedFieldCount(type.keyType, activeTypes)
-      + nestedNamedFieldCount(type.valueType, activeTypes);
+    count = nestedNamedFieldCount(type.keyType, activeTypes, depth + 1)
+      + nestedNamedFieldCount(type.valueType, activeTypes, depth + 1);
   }
   activeTypes.delete(type);
   return count;
@@ -66,7 +67,7 @@ const wireRequiredFields: Record<string, readonly string[]> = {
   "substrait.JoinRel": ["left", "right", "expression"],
   "substrait.NamedLambda": ["lambda"],
   "substrait.NamedStruct": ["struct"],
-  "substrait.Plan": ["version", "executionBehavior"],
+  "substrait.Plan": ["version"],
   "substrait.ProjectRel": ["input"],
   "substrait.ReadRel": ["baseSchema"],
   "substrait.RelRoot": ["input"],
@@ -80,15 +81,26 @@ function validateProtoTree(
   path: string,
   issues: PlanValidationIssue[],
   visited: WeakSet<object>,
+  functionAnchors: ReadonlySet<number>,
+  booleanOutputDefaults: ReadonlySet<number>,
+  depth = 0,
 ): void {
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => validateProtoTree(item, `${path}[${index}]`, issues, visited));
+  if (depth > 1024) {
+    issues.push({ code: "plan-depth", path, message: "Protobuf tree exceeds the validation depth limit." });
     return;
   }
   if (typeof value !== "object" || value === null || visited.has(value)) return;
   visited.add(value);
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => validateProtoTree(item, `${path}[${index}]`, issues, visited, functionAnchors, booleanOutputDefaults, depth + 1));
+    return;
+  }
   const record = value as Record<string, unknown>;
   const typeName = typeof record.$typeName === "string" ? record.$typeName : "";
+  if (["substrait.Expression.ScalarFunction", "substrait.AggregateFunction", "substrait.Expression.WindowFunction", "substrait.TableFunction"].includes(typeName)
+    && typeof record.functionReference === "number" && !functionAnchors.has(record.functionReference)) {
+    issues.push({ code: "undeclared-function", path: `${path}.functionReference`, message: "Function reference must have a plan extension declaration." });
+  }
   for (const oneofName of wireOneofs[typeName] ?? []) {
     const oneof = record[oneofName] as { case?: string } | undefined;
     if (!oneof || oneof.case === undefined) {
@@ -100,6 +112,9 @@ function validateProtoTree(
     }
   }
   for (const fieldName of wireRequiredFields[typeName] ?? []) {
+    // DataFusion 0.85 omits the result type for NOT over subqueries.
+    if (typeName === "substrait.Expression.ScalarFunction" && fieldName === "outputType" &&
+        typeof record.functionReference === "number" && booleanOutputDefaults.has(record.functionReference)) continue;
     if (record[fieldName] === undefined || record[fieldName] === null) {
       issues.push({
         code: "wire-missing-field",
@@ -116,7 +131,7 @@ function validateProtoTree(
     });
   }
   for (const [key, child] of Object.entries(record)) {
-    if (key !== "$typeName") validateProtoTree(child, `${path}.${key}`, issues, visited);
+    if (key !== "$typeName") validateProtoTree(child, `${path}.${key}`, issues, visited, functionAnchors, booleanOutputDefaults, depth + 1);
   }
 }
 
@@ -143,7 +158,10 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
     }
   }
   if (!plan.executionBehavior) {
-    add("missing-execution-behavior", "executionBehavior", "Plan requires execution behavior.");
+    // Execution behavior was introduced in Substrait 0.87.
+    if (!plan.version || plan.version.major !== 0 || plan.version.minor >= 87) {
+      add("missing-execution-behavior", "executionBehavior", "Plan requires execution behavior.");
+    }
   } else if (plan.executionBehavior.variableEvalMode === ExecutionBehavior_VariableEvaluationMode.UNSPECIFIED) {
     add("unspecified-variable-evaluation-mode", "executionBehavior.variableEvalMode", "Plan execution behavior must select a variable evaluation mode.");
   } else if (
@@ -157,8 +175,26 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
   const activeExpressions = new WeakSet<object>();
   const activeTypes = new WeakSet<object>();
   const visitedWire = new WeakSet<object>();
+  const functionAnchors = new Set<number>();
+  const booleanOutputDefaults = new Set<number>();
+  for (const [index, extension] of (plan.extensions ?? []).entries()) {
+    if (extension.mappingType?.case !== "extensionFunction") continue;
+    const anchor = extension.mappingType.value.functionAnchor;
+    if (plan.version?.producer === "datafusion" && plan.version.major === 0 &&
+        plan.version.minor === 85 && extension.mappingType.value.name === "not") {
+      booleanOutputDefaults.add(anchor);
+    }
+    if (!isUint32(anchor)) add("invalid-function-anchor", `extensions[${index}]`, "Function anchor must be a uint32 value.");
+    else if (functionAnchors.has(anchor)) add("duplicate-function-anchor", `extensions[${index}]`, "Function anchors must be unique.");
+    functionAnchors.add(anchor);
+  }
+  const validateWire = (value: unknown, path: string) => validateProtoTree(value, path, issues, visitedWire, functionAnchors, booleanOutputDefaults);
 
-  const visitType = (type: SubstraitType, path: string): void => {
+  const visitType = (type: SubstraitType, path: string, depth = 0): void => {
+    if (depth > 512) {
+      add("type-depth", path, "Type tree exceeds the validation depth limit.");
+      return;
+    }
     if (!type || typeof type !== "object") {
       add("missing-type", path, "Type value is required.");
       return;
@@ -168,24 +204,24 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
       return;
     }
     activeTypes.add(type);
-    if (type.kind === "proto") validateProtoTree(type.value, path, issues, visitedWire);
+    if (type.kind === "proto") validateWire(type.value, path);
     if ("typeVariationReference" in type && type.typeVariationReference !== undefined && !isUint32(type.typeVariationReference)) {
       add("invalid-type-variation", `${path}.typeVariationReference`, "Type variation reference must be a uint32 value.");
     }
     if (type.kind === "struct") {
-      type.types.forEach((child, index) => visitType(child, `${path}.types[${index}]`));
+      type.types.forEach((child, index) => visitType(child, `${path}.types[${index}]`, depth + 1));
     } else if (type.kind === "list") {
-      visitType(type.valueType, `${path}.valueType`);
+      visitType(type.valueType, `${path}.valueType`, depth + 1);
     } else if (type.kind === "map") {
-      visitType(type.keyType, `${path}.keyType`);
-      visitType(type.valueType, `${path}.valueType`);
+      visitType(type.keyType, `${path}.keyType`, depth + 1);
+      visitType(type.valueType, `${path}.valueType`, depth + 1);
     } else if (type.kind === "func") {
-      type.parameterTypes.forEach((parameter, index) => visitType(parameter, `${path}.parameterTypes[${index}]`));
-      visitType(type.returnType, `${path}.returnType`);
+      type.parameterTypes.forEach((parameter, index) => visitType(parameter, `${path}.parameterTypes[${index}]`, depth + 1));
+      visitType(type.returnType, `${path}.returnType`, depth + 1);
     } else if (type.kind === "userDefined") {
       type.typeParameters.forEach((parameter, index) => {
-        if (parameter.kind === "dataType") visitType(parameter.value, `${path}.typeParameters[${index}].value`);
-        else if (parameter.kind === "proto") validateProtoTree(parameter.value, `${path}.typeParameters[${index}]`, issues, visitedWire);
+        if (parameter.kind === "dataType") visitType(parameter.value, `${path}.typeParameters[${index}].value`, depth + 1);
+        else if (parameter.kind === "proto") validateWire(parameter.value, `${path}.typeParameters[${index}]`);
       });
       if (!isUint32(type.typeReference)) add("invalid-type-reference", `${path}.typeReference`, "Type reference must be a uint32 value.");
     } else if (type.kind === "alias" && !isUint32(type.typeAliasReference)) {
@@ -194,7 +230,16 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
     activeTypes.delete(type);
   };
 
-  const visitExpression = (expression: Expression, path: string): void => {
+  type OutputTypes = readonly (SubstraitType | undefined)[];
+  const checkFunction = (reference: number, path: string) => {
+    if (!isUint32(reference)) add("invalid-function-reference", path, "Function reference must be a uint32 value.");
+    else if (!functionAnchors.has(reference)) add("undeclared-function", path, "Function reference must have a plan extension declaration.");
+  };
+  const visitExpression = (expression: Expression, path: string, input?: OutputTypes, depth = 0): SubstraitType | undefined => {
+    if (depth > 512) {
+      add("expression-depth", path, "Expression tree exceeds the validation depth limit.");
+      return;
+    }
     if (!expression || typeof expression !== "object") {
       add("missing-expression", path, "Expression value is required.");
       return;
@@ -204,11 +249,16 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
       return;
     }
     activeExpressions.add(expression);
-    if (expression.kind === "proto") validateProtoTree(expression.value, path, issues, visitedWire);
-    else if (expression.kind.startsWith("wire:")) validateProtoTree(expressionToProto(expression), path, issues, visitedWire);
+    let result: SubstraitType | undefined;
+    if (expression.kind === "proto") validateWire(expression.value, path);
+    else if (expression.kind.startsWith("wire:")) validateWire(expressionToProto(expression), path);
     if (expression.kind === "field") {
       if (!isInt32(expression.index) || expression.index < 0) {
         add("invalid-field-index", `${path}.index`, "Field index must be a non-negative int32 value.");
+      } else if (input && expression.index >= input.length) {
+        add("field-out-of-range", `${path}.index`, `Field index ${expression.index} is outside the ${input.length}-field input.`);
+      } else {
+        result = input?.[expression.index];
       }
     } else if (expression.kind === "literal") {
       if (expression.literalType !== "null" && expression.typeVariationReference !== undefined && !isUint32(expression.typeVariationReference)) {
@@ -220,17 +270,29 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
       if (expression.literalType === "i64" && (typeof expression.value !== "bigint" || expression.value < -(1n << 63n) || expression.value > (1n << 63n) - 1n)) {
         add("invalid-i64-literal", `${path}.value`, "I64 literal is outside its signed range.");
       }
-      if (expression.literalType === "null") visitType(expression.type, `${path}.type`);
-    } else if (expression.kind === "scalar-function") {
-      if (!isUint32(expression.functionReference)) {
-        add("invalid-function-reference", `${path}.functionReference`, "Function reference must be a uint32 value.");
+      if (expression.literalType === "null") {
+        visitType(expression.type, `${path}.type`);
+        result = expression.type;
+      } else {
+        result = { kind: expression.literalType === "boolean" ? "bool" : expression.literalType };
       }
-      expression.arguments.forEach((argument, index) => visitExpression(argument, `${path}.arguments[${index}]`));
+    } else if (expression.kind === "scalar-function") {
+      checkFunction(expression.functionReference, `${path}.functionReference`);
+      expression.arguments.forEach((argument, index) => visitExpression(argument, `${path}.arguments[${index}]`, input, depth + 1));
       visitType(expression.outputType, `${path}.outputType`);
+      result = expression.outputType;
     } else if (expression.kind !== "proto" && !expression.kind.startsWith("wire:")) {
       add("unknown-expression", path, "Expression variant is not recognized.");
     }
     activeExpressions.delete(expression);
+    return result;
+  };
+
+  const visitCondition = (expression: Expression, path: string, input?: OutputTypes) => {
+    const type = visitExpression(expression, path, input);
+    if (type && !["bool", "proto", "unbound", "alias", "userDefined"].includes(type.kind)) {
+      add("condition-not-boolean", path, "A condition must return a boolean value.");
+    }
   };
 
   const visitSchema = (schema: NamedStructNode, path: string): void => {
@@ -254,21 +316,40 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
       );
     }
     if (schema.names) {
-      schema.fields.forEach((field, index) => {
-        if (schema.names?.[index] !== field.name) {
+      let nameIndex = 0;
+      schema.fields.forEach((field) => {
+        if (schema.names?.[nameIndex] !== field.name) {
           add(
             "schema-top-level-name-mismatch",
-            `${path}.names[${index}]`,
+            `${path}.names[${nameIndex}]`,
             "Top-level flattened names must match their named fields.",
           );
         }
+        nameIndex += 1 + nestedNamedFieldCount(field.type);
       });
     }
+    if (schema.names?.some((name) => !name)) add("empty-field-name", `${path}.names`, "Named schema fields require a name.");
   };
 
-  const visitRelation = (relation: RelationNode, path: string): void => {
+  const applyEmit = (relation: RelationNode, types: OutputTypes | undefined, path: string): OutputTypes | undefined => {
+    const common = "common" in relation ? relation.common : undefined;
+    if (common?.emitKind.case !== "emit" || !types) return types;
+    return common.emitKind.value.outputMapping.map((index, position) => {
+      if (!Number.isInteger(index) || index < 0 || index >= types.length) {
+        add("invalid-emit-index", path + ".common.emit[" + position + "]", "Emit index must reference a direct output field.");
+        return undefined;
+      }
+      return types[index];
+    });
+  };
+
+  const visitRelation = (relation: RelationNode, path: string, depth = 0): OutputTypes | undefined => {
     if (!relation || typeof relation !== "object") {
       add("missing-relation", path, "Relation value is required.");
+      return;
+    }
+    if (depth > 512) {
+      add("plan-depth", path, "Relation tree exceeds the validation depth limit.");
       return;
     }
     if (activeRelations.has(relation)) {
@@ -276,87 +357,147 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
       return;
     }
     activeRelations.add(relation);
+    const child = (value: RelationNode, name: string) => visitRelation(value, path + "." + name, depth + 1);
+    let output: OutputTypes | undefined;
     switch (relation.kind) {
       case "proto":
-        validateProtoTree(relation.value, path, issues, visitedWire);
+        validateWire(relation.value, path);
         break;
       case "read":
         if (relation.tableNames.length === 0 || relation.tableNames.some((name) => name.length === 0)) {
-          add("invalid-table-name", `${path}.tableNames`, "Named table reads require at least one non-empty name.");
+          add("invalid-table-name", path + ".tableNames", "Named table reads require at least one non-empty name.");
         }
-        visitSchema(relation.schema, `${path}.schema`);
+        visitSchema(relation.schema, path + ".schema");
+        output = relation.schema.fields.map((field) => field.type);
         break;
-      case "filter":
-        visitRelation(relation.input, `${path}.input`);
-        visitExpression(relation.condition, `${path}.condition`);
+      case "wire:read": {
+        validateWire(relationToProto(relation), path);
+        const read = relation.value;
+        if (read.baseSchema) {
+          const schema = namedStructFromProto(read.baseSchema);
+          visitSchema(schema, path + ".schema");
+          const fields = schema.fields.map((field) => field.type);
+          if (read.filter) visitCondition(expressionFromProto(read.filter), path + ".filter", fields);
+          if (read.bestEffortFilter) visitCondition(expressionFromProto(read.bestEffortFilter), path + ".bestEffortFilter", fields);
+          if (!read.projection) output = fields;
+        }
         break;
-      case "project":
-        visitRelation(relation.input, `${path}.input`);
-        relation.expressions.forEach((expression, index) => visitExpression(expression, `${path}.expressions[${index}]`));
+      }
+      case "filter": {
+        output = child(relation.input, "input");
+        visitCondition(relation.condition, path + ".condition", output);
         break;
+      }
+      case "project": {
+        const input = child(relation.input, "input");
+        const expressions = relation.expressions.map((expression, index) =>
+          visitExpression(expression, path + ".expressions[" + index + "]", input));
+        output = input && [...input, ...expressions];
+        break;
+      }
       case "fetch":
-        visitRelation(relation.input, `${path}.input`);
-        if (relation.offset) visitExpression(relation.offset, `${path}.offset`);
-        if (relation.count) visitExpression(relation.count, `${path}.count`);
+        output = child(relation.input, "input");
+        if (relation.offset) visitExpression(relation.offset, path + ".offset");
+        if (relation.count) visitExpression(relation.count, path + ".count");
         break;
       case "join":
-        visitRelation(relation.left, `${path}.left`);
-        visitRelation(relation.right, `${path}.right`);
-        visitExpression(relation.condition, `${path}.condition`);
-        if (relation.postJoinFilter) visitExpression(relation.postJoinFilter, `${path}.postJoinFilter`);
-        break;
-      case "cross":
-        visitRelation(relation.left, `${path}.left`);
-        visitRelation(relation.right, `${path}.right`);
-        break;
-      case "sort":
-        visitRelation(relation.input, `${path}.input`);
-        relation.sorts.forEach((sort, index) => {
-          if ("kind" in sort && sort.kind === "proto") {
-            validateProtoTree(sort.value, `${path}.sorts[${index}]`, issues, visitedWire);
-            return;
+      case "cross": {
+        const left = child(relation.left, "left");
+        const right = child(relation.right, "right");
+        const input = left && right && [...left, ...right];
+        output = input;
+        if (relation.kind === "join") {
+          visitCondition(relation.condition, path + ".condition", input);
+          switch (relation.joinType) {
+            case "left-semi":
+            case "left-anti": output = left; break;
+            case "right-semi":
+            case "right-anti": output = right; break;
+            case "left-mark": output = left && [...left, { kind: "bool", nullability: "nullable" }]; break;
+            case "right-mark": output = right && [...right, { kind: "bool", nullability: "nullable" }]; break;
           }
-          visitExpression((sort as { expression: Expression }).expression, `${path}.sorts[${index}].expression`);
+          if (relation.postJoinFilter) visitCondition(relation.postJoinFilter, path + ".postJoinFilter", output);
+        }
+        break;
+      }
+      case "sort":
+        output = child(relation.input, "input");
+        relation.sorts.forEach((sort, index) => {
+          const sortPath = path + ".sorts[" + index + "]";
+          if ("kind" in sort && sort.kind === "proto") validateWire(sort.value, sortPath);
+          else visitExpression((sort as { expression: Expression }).expression, sortPath + ".expression", output);
         });
         break;
-      case "aggregate":
-        visitRelation(relation.input, `${path}.input`);
-        relation.groupingExpressions.forEach((expression, index) => visitExpression(expression, `${path}.groupingExpressions[${index}]`));
+      case "aggregate": {
+        const input = child(relation.input, "input");
+        const groups = relation.groupingExpressions.map((expression, index) =>
+          visitExpression(expression, path + ".groupingExpressions[" + index + "]", input));
         relation.groupings.forEach((grouping, groupingIndex) => {
           grouping.forEach((reference, index) => {
-            if (!Number.isInteger(reference) || reference < 0 || reference >= relation.groupingExpressions.length) {
-              add("invalid-grouping-reference", `${path}.groupings[${groupingIndex}][${index}]`, "Grouping reference must point to a grouping expression.");
+            if (!Number.isInteger(reference) || reference < 0 || reference >= groups.length) {
+              add("invalid-grouping-reference", path + ".groupings[" + groupingIndex + "][" + index + "]", "Grouping reference must point to a grouping expression.");
             }
           });
         });
-        relation.measures.forEach((measure, index) => {
-          if (!measure.function) add("missing-aggregate-function", `${path}.measures[${index}].function`, "Aggregate measure requires a function.");
-          if (measure.filter) visitExpression(measure.filter, `${path}.measures[${index}].filter`);
+        const measures = relation.measures.map((measure, index) => {
+          const measurePath = path + ".measures[" + index + "]";
+          if (!measure.function) {
+            add("missing-aggregate-function", measurePath + ".function", "Aggregate measure requires a function.");
+            return undefined;
+          }
+          validateWire(measure.function, measurePath + ".function");
+          for (const [argumentIndex, argument] of measure.function.arguments.entries()) {
+            if (argument.argType.case === "value") {
+              // Convert through the public model to validate references in the input scope.
+              visitExpression(expressionFromProto(argument.argType.value), measurePath + ".arguments[" + argumentIndex + "]", input);
+            }
+          }
+          if (measure.filter) visitCondition(measure.filter, measurePath + ".filter", input);
+          return measure.function.outputType && typeFromProto(measure.function.outputType);
         });
+        output = [...groups, ...measures, ...(relation.groupings.length > 1 ? [{ kind: "i32" } as SubstraitType] : [])];
         if (relation.groupings.length === 0 && relation.measures.length === 0) {
           add("empty-aggregate", path, "Aggregate requires at least one grouping set or measure.");
         }
         break;
-      case "set":
-        if (relation.inputs.length < 2) add("set-input-count", `${path}.inputs`, "Set relation requires at least two inputs.");
-        relation.inputs.forEach((input, index) => visitRelation(input, `${path}.inputs[${index}]`));
+      }
+      case "set": {
+        if (relation.inputs.length < 2) add("set-input-count", path + ".inputs", "Set relation requires at least two inputs.");
+        const inputs = relation.inputs.map((input, index) => child(input, "inputs[" + index + "]"));
+        output = inputs[0];
+        inputs.forEach((input, index) => {
+          if (output && input && output.length !== input.length) {
+            add("set-field-count", path + ".inputs[" + index + "]", "Set inputs must have the same number of fields.");
+          }
+        });
         break;
+      }
       default:
-        if (relation.kind.startsWith("wire:")) validateProtoTree(relationToProto(relation), path, issues, visitedWire);
+        if (relation.kind.startsWith("wire:")) validateWire(relationToProto(relation), path);
         else add("unknown-relation", path, "Relation variant is not recognized.");
     }
     activeRelations.delete(relation);
+    return applyEmit(relation, output, path);
   };
 
   const visitPlanRelation = (relation: PlanRelation, index: number): void => {
-    const path = `relations[${index}]`;
+    const path = "relations[" + index + "]";
     if (relation.kind === "proto") {
-      validateProtoTree(relation.value, path, issues, visitedWire);
+      validateWire(relation.value, path);
       return;
     }
-    visitRelation(relation.input, `${path}.input`);
-    relation.detachedExpressions?.forEach((expression, i) => visitExpression(expression, `${path}.detachedExpressions[${i}]`));
-    relation.detachedRels?.forEach((item, i) => visitRelation(item, `${path}.detachedRels[${i}]`));
+    const output = visitRelation(relation.input, path + ".input");
+    if (relation.kind === "root") {
+      if (relation.names.some((name) => !name)) add("empty-root-name", path + ".names", "Root field names cannot be empty.");
+      if (output && output.every((type) => type !== undefined && !["proto", "alias", "unbound", "userDefined"].includes(type.kind))) {
+        const expected = output.reduce((count, type) => count + 1 + nestedNamedFieldCount(type), 0);
+        if (relation.names.length !== expected) {
+          add("root-name-count", path + ".names", "Root output requires exactly " + expected + " names in depth-first order.");
+        }
+      }
+    }
+    relation.detachedExpressions?.forEach((expression, i) => visitExpression(expression, path + ".detachedExpressions[" + i + "]"));
+    relation.detachedRels?.forEach((item, i) => visitRelation(item, path + ".detachedRels[" + i + "]"));
   };
 
   if (Array.isArray(plan.relations)) plan.relations.forEach(visitPlanRelation);

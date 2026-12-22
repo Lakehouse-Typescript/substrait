@@ -6,6 +6,7 @@ import {
   toJson,
   type JsonValue,
 } from "@bufbuild/protobuf";
+import { jsonRegistry, stringifyProtoJson, type SubstraitJsonOptions } from "./proto-json.js";
 import {
   ExtendedExpressionSchema,
   ExpressionReferenceSchema,
@@ -178,23 +179,25 @@ export function decodeExtendedExpression(bytes: Uint8Array): ExtendedExpressionD
   return extendedExpressionFromProto(fromBinary(ExtendedExpressionSchema, bytes));
 }
 
-export function extendedExpressionToJson(expression: ExtendedExpressionDocument): ExtendedExpressionJson {
-  return toJson(ExtendedExpressionSchema, extendedExpressionToProto(expression));
+export function extendedExpressionToJson(expression: ExtendedExpressionDocument, options?: SubstraitJsonOptions): ExtendedExpressionJson {
+  return toJson(ExtendedExpressionSchema, extendedExpressionToProto(expression), { registry: jsonRegistry(options) }) as ExtendedExpressionJson;
 }
 
 export function extendedExpressionFromJson(
   value: ExtendedExpressionJson | JsonValue,
+  options?: SubstraitJsonOptions,
 ): ExtendedExpressionDocument {
-  return extendedExpressionFromProto(fromJson(ExtendedExpressionSchema, value as JsonValue));
+  return extendedExpressionFromProto(fromJson(ExtendedExpressionSchema, value as JsonValue, { registry: jsonRegistry(options) }));
 }
 
 export function stringifyExtendedExpressionJson(
   expression: ExtendedExpressionDocument,
   indent?: number,
+  options?: SubstraitJsonOptions,
 ): string {
-  return JSON.stringify(extendedExpressionToJson(expression), null, indent);
+  return stringifyProtoJson(extendedExpressionToJson(expression, options) as JsonValue, indent);
 }
 
-export function parseExtendedExpressionJson(json: string): ExtendedExpressionDocument {
-  return extendedExpressionFromJson(JSON.parse(json) as JsonValue);
+export function parseExtendedExpressionJson(json: string, options?: SubstraitJsonOptions): ExtendedExpressionDocument {
+  return extendedExpressionFromJson(JSON.parse(json) as JsonValue, options);
 }

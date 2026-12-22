@@ -746,7 +746,7 @@ describe("plan document, codecs, and validation", () => {
     ];
     const plans = cases.map((schema) => planFromRoots([{
       input: namedTableRead(["t"], schema),
-      names: ["parent"],
+      names: ["parent", "child"],
     }]));
 
     assert.ok(validatePlan(plans[0]).some((issue) => issue.code === "schema-name-count"));
@@ -756,12 +756,12 @@ describe("plan document, codecs, and validation", () => {
       input: namedTableRead(["t"], namedStruct([{ name: "parent", type: nestedType }], {
         names: ["parent", "child"],
       })),
-      names: ["parent"],
+      names: ["parent", "child"],
     }])), []);
   });
 
   it("visits each modeled relation and expression branch", () => {
-    const aggregateFn = create(Proto.AggregateFunctionSchema, { functionReference: 1 });
+    const aggregateFn = create(Proto.AggregateFunctionSchema, { functionReference: 1, outputType: typeToProto(i32Type()) });
     const all = [
       read,
       filter(read, literalBoolean(true)),
@@ -780,9 +780,14 @@ describe("plan document, codecs, and validation", () => {
         relType: { case: "extensionLeaf", value: create(Proto.ExtensionLeafRelSchema) },
       })),
     ];
-    const root = planRoot(all[0], ["id"], { detachedExpressions: [literalI32(1)], detachedRels: [all[1]] });
+    const root = planRoot(all[0], ["id", "label"], { detachedExpressions: [literalI32(1)], detachedRels: [all[1]] });
     const plain = planRelation(all[2], { detachedExpressions: [literalI16(1)], detachedRels: [all[3]] });
-    const plan = createPlan({ relations: [root, plain, ...all.slice(3).map((input) => planRelation(input))] });
+    const extensions = [1, 2].map((functionAnchor) => create(Proto.SimpleExtensionDeclarationSchema, {
+      mappingType: { case: "extensionFunction", value: create(Proto.SimpleExtensionDeclaration_ExtensionFunctionSchema, {
+        functionAnchor, name: "example",
+      }) },
+    }));
+    const plan = createPlan({ extensions, relations: [root, plain, ...all.slice(3).map((input) => planRelation(input))] });
     assert.deepEqual(validatePlan(plan), []);
     assert.doesNotThrow(() => assertValidPlan(plan));
   });

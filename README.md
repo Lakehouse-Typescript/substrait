@@ -83,7 +83,10 @@ individual generated bindings from `substrait/proto`.
 Plan and extended-expression documents support binary and Protobuf JSON
 conversion. `createExtendedExpression`, `expressionReference`, and
 `measureReference` build standalone expression documents with schemas,
-extensions, and detached trees.
+extensions, and detached trees. Binary readers support up to 512 nested
+Protobuf messages. For interoperability with readers that use smaller limits,
+use [detached relations and expressions](https://substrait.io/serialization/binary_serialization/#bounded-expression-nesting)
+to split deep trees into smaller pieces.
 
 ## Protobuf JSON
 

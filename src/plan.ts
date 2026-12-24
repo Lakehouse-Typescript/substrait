@@ -1,3 +1,4 @@
+import { binaryReadOptions } from "./proto-binary.js";
 import {
   create,
   fromBinary,
@@ -254,7 +255,7 @@ export function encodePlan(plan: PlanDocument): Uint8Array {
 }
 
 export function decodePlan(bytes: Uint8Array): PlanDocument {
-  return planFromProto(fromBinary(PlanSchema, bytes));
+  return planFromProto(fromBinary(PlanSchema, bytes, binaryReadOptions));
 }
 
 export function planToJson(plan: PlanDocument, options?: SubstraitJsonOptions): PlanJson {

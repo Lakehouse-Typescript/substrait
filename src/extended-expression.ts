@@ -1,3 +1,4 @@
+import { binaryReadOptions } from "./proto-binary.js";
 import {
   create,
   fromBinary,
@@ -176,7 +177,7 @@ export function encodeExtendedExpression(expression: ExtendedExpressionDocument)
 }
 
 export function decodeExtendedExpression(bytes: Uint8Array): ExtendedExpressionDocument {
-  return extendedExpressionFromProto(fromBinary(ExtendedExpressionSchema, bytes));
+  return extendedExpressionFromProto(fromBinary(ExtendedExpressionSchema, bytes, binaryReadOptions));
 }
 
 export function extendedExpressionToJson(expression: ExtendedExpressionDocument, options?: SubstraitJsonOptions): ExtendedExpressionJson {

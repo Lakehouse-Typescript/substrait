@@ -608,6 +608,17 @@ describe("relation model and protobuf conversion", () => {
 });
 
 describe("plan document, codecs, and validation", () => {
+  it("round trips deep project chains while bounding binary recursion", () => {
+    let input = read;
+    const encode = () => encodePlan(planFromRoots([{ input, names: [] }]));
+    for (let i = 0; i < 64; i++) input = project(input, [fieldReference(0)]);
+    const bytes = encode();
+    assert.deepEqual(encodePlan(decodePlan(bytes)), bytes);
+    for (let i = 64; i < 260; i++) input = project(input, [fieldReference(0)]);
+    const oversized = encode();
+    assert.throws(() => decodePlan(oversized), /maximum recursion depth/);
+  });
+
   it("creates plans and round trips binary and Protobuf JSON", () => {
     const plan = planFromRoots([{ input: project(read, [fieldReference(0)]), names: ["id"] }]);
     assert.deepEqual(plan.version, { ...SUBSTRAIT_SPEC_VERSION, producer: "substrait-typescript" });

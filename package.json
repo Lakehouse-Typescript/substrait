@@ -1,7 +1,7 @@
 {
   "name": "substrait",
   "version": "0.1.0",
-  "description": "Typed Substrait plans and protobuf serialization for TypeScript and JavaScript.",
+  "description": "Build, validate, and serialize Substrait query plans in TypeScript and JavaScript.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Lakehouse-Typescript/substrait.git"
@@ -15,7 +15,8 @@
     "typescript",
     "protobuf",
     "query-plan",
-    "data-interoperability"
+    "data-interoperability",
+    "protobuf-serialization"
   ],
   "license": "Apache-2.0",
   "type": "module",
@@ -24,6 +25,7 @@
   },
   "files": [
     "dist",
+    "!dist/**/*.map",
     "proto",
     "LICENSE",
     "THIRD_PARTY_NOTICES",
@@ -53,7 +55,7 @@
     "test:coverage": "npm run build && c8 --exclude-after-remap --exclude 'src/proto/**' --exclude 'test/**' --reporter=text --reporter=lcov --check-coverage --lines 95 --statements 95 --functions 95 --branches 95 node --test test/*.test.mjs",
     "proto:generate": "buf generate",
     "proto:check": "buf build",
-    "prepack": "npm run build"
+    "prepack": "npm run build -- --sourceMap false --inlineSources false"
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0"

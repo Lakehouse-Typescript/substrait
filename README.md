@@ -1,5 +1,7 @@
 # substrait
 
+Node.js 22.15+ · [npm][lh-pkg] · [Ecosystem][lh-hub]
+
 Build, validate, read, and write Substrait plans with a TypeScript model and
 protobuf serialization. The package targets the pinned Substrait v0.109.1
 schema and includes generated TypeScript bindings for that protocol version.
@@ -18,6 +20,9 @@ npm install substrait
 ## Quickstart
 
 Create a plan that reads a table and projects two columns:
+
+Save this as `example.mts` and run `node --experimental-strip-types example.mts`.
+The decoded plan prints its minor version, `109`.
 
 ```ts
 import {
@@ -90,13 +95,14 @@ to split deep trees into smaller pieces.
 
 ## Protobuf JSON
 
-Use Protobuf JSON for readable plans and standalone extended expressions:
+Append this to the quick start to round-trip the same plan through JSON.
 
 ```ts
 import { parsePlanJson, stringifyPlanJson } from "substrait";
 
 const json = stringifyPlanJson(plan, 2);
-const restored = parsePlanJson(json);
+const fromJson = parsePlanJson(json);
+console.log(fromJson.version?.minor);
 ```
 
 `stringifyExtendedExpressionJson` and `parseExtendedExpressionJson` provide the
@@ -129,3 +135,6 @@ those totals. The Substrait schema sources and pinned version are included under
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
+
+[lh-pkg]: https://www.npmjs.com/package/substrait
+[lh-hub]: https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs

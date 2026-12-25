@@ -29,8 +29,7 @@
     "proto",
     "LICENSE",
     "THIRD_PARTY_NOTICES",
-    "README.md",
-    "CHANGELOG.md"
+    "README.md"
   ],
   "exports": {
     "./errors": {

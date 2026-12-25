@@ -6,7 +6,7 @@ Build, validate, read, and write Substrait plans with a TypeScript model and
 protobuf serialization. The package targets the pinned Substrait v0.109.1
 schema and includes generated TypeScript bindings for that protocol version.
 
-[Quick start](#quickstart) · [Development](#development) · [License](#license)
+[Quick start](#quickstart) · [Features](https://github.com/Lakehouse-Typescript/substrait/blob/main/FEATURES.md) · [Development](#development) · [License](#license)
 
 
 ## Install

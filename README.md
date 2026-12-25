@@ -116,6 +116,25 @@ Validation checks field references, boolean conditions, declared function
 anchors, emit mappings, and flattened root names for relations with known
 output schemas. Extension relations retain their wire representation.
 
+## Validate a bounded fetch
+
+```js
+import {
+  createPlan, fetch, i32Type, literalI64, namedStruct,
+  namedTableRead, planRoot, validatePlan,
+} from "substrait";
+
+const events = namedTableRead(["events"], namedStruct([{ name: "id", type: i32Type() }]));
+const page = fetch(events, { offset: literalI64(10n), count: literalI64(5n) });
+const plan = names => createPlan({ relations: [planRoot(page, names)] });
+console.log(validatePlan(plan(["id"]))); // []
+console.log(validatePlan(plan([])).map(issue => issue.code)); // ["root-name-count"]
+```
+
+The fetch skips ten rows and returns up to five. It preserves the input
+column, so the root needs one name. Sort the input on a stable, unique key
+before fetching successive pages.
+
 ## Development
 
 ```sh

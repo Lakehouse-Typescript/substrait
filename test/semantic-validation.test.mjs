@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { create } from "@bufbuild/protobuf";
 import {
-  Proto, booleanType, createPlan, fieldReference, filter, i32Type, literalString,
+  Proto, booleanType, createPlan, encodePlan, fieldReference, filter, i32Type, literalString,
   listType, namedStruct, namedTableRead, planRoot, project, scalarFunction, structType,
   validatePlan,
 } from "../dist/index.js";
@@ -68,4 +68,11 @@ test("bounds deeply nested expressions and types", () => {
   assert.ok(codes(filter(read, expression), ["id", "active"], [declaration(7)]).includes("expression-depth"));
   const nested = namedTableRead(["nested"], namedStruct([{ name: "value", type }]));
   assert.ok(codes(nested, ["value"]).includes("type-depth"));
+});
+
+test("encoding rejects unknown relations instead of dropping the root input", () => {
+  for (const kind of ["bogus", "wire:bogus"]) {
+    const plan = createPlan({ relations: [planRoot({ kind }, [])] });
+    assert.throws(() => encodePlan(plan), /Unknown Substrait relation/);
+  }
 });

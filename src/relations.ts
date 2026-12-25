@@ -305,13 +305,17 @@ export function relationToProto(relation: RelationNode): ProtoRel {
   if (relation.kind === "proto") return relation.value;
   if (isWireRelation(relation)) {
     const caseName = relation.kind.slice("wire:".length) as RelationWireCase["case"];
+    if (!RelSchema.fields.some((field) => field.localName === caseName)) {
+      throw new TypeError(`Unknown Substrait relation: ${relation.kind}`);
+    }
     return create(RelSchema, {
       relType: { case: caseName, value: relation.value } as never,
     });
   }
   const common = relation.common;
   const advancedExtension = relation.advancedExtension;
-  switch (relation.kind) {
+  const kind = relation.kind;
+  switch (kind) {
     case "read":
       return create(RelSchema, {
         relType: {
@@ -445,6 +449,7 @@ export function relationToProto(relation: RelationNode): ProtoRel {
         },
       });
   }
+  throw new TypeError(`Unknown Substrait relation: ${kind}`);
 }
 
 function opaqueRelation(value: ProtoRel): OpaqueRelation {

@@ -63,6 +63,7 @@ import {
   planFromJson,
   planFromProto,
   planFromRoots,
+  projectNamed,
   planRelation,
   planRoot,
   planToJson,
@@ -904,3 +905,12 @@ describe("plan document, codecs, and validation", () => {
 function ProtoTypeOpaque() {
   return { kind: "proto", value: create(Proto.TypeSchema) };
 }
+
+it("computes named projection offsets from a read and a preceding emit", () => {
+  const first = projectNamed(read, [{ name: "a", expression: fieldReference(0) }]);
+  assert.deepEqual(first.input.common.emitKind.value.outputMapping, [schema.fields.length]);
+  const second = projectNamed(first.input, [{ name: "b", expression: fieldReference(0) }]);
+  assert.deepEqual(second.input.common.emitKind.value.outputMapping, [1]);
+  assert.deepEqual(second.names, ["b"]);
+  assert.throws(() => projectNamed(read, [], { inputWidth: -1 }), RangeError);
+});

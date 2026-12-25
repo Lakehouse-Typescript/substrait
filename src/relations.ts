@@ -612,6 +612,37 @@ export function project(input: RelationNode, expressions: readonly Expression[],
   return { kind: "project", input, expressions: [...expressions], ...options };
 }
 
+function projectedWidth(input: RelationNode): number {
+  if ("common" in input && input.common?.emitKind.case === "emit") {
+    return input.common.emitKind.value.outputMapping.length;
+  }
+  switch (input.kind) {
+    case "read": return input.schema.fields.length;
+    case "filter":
+    case "sort":
+    case "fetch": return projectedWidth(input.input);
+    case "project": return projectedWidth(input.input) + input.expressions.length;
+    default: throw new TypeError("Provide inputWidth for this relation or use project with an explicit emit mapping.");
+  }
+}
+
+/** Build a plan root selecting just the named expressions, in order, from a flat output. */
+export function projectNamed(
+  input: RelationNode,
+  columns: readonly { name: string; expression: Expression }[],
+  options: { inputWidth?: number } = {},
+): { input: ProjectRelation; names: string[] } {
+  const width = options.inputWidth ?? projectedWidth(input);
+  if (!Number.isSafeInteger(width) || width < 0 || width > 0x7fff_ffff) {
+    throw new RangeError("inputWidth must be a non-negative INT32");
+  }
+  const common = emitFields(columns.map((_, index) => width + index));
+  return {
+    input: { kind: "project", input, expressions: columns.map(column => column.expression), common },
+    names: columns.map(column => column.name),
+  };
+}
+
 export function fetch(
   input: RelationNode,
   options: { count?: Expression; offset?: Expression } & RelationOptions = {},

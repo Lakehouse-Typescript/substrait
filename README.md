@@ -27,14 +27,13 @@ The decoded plan prints its minor version, `109`.
 ```ts
 import {
   decodePlan,
-  emitFields,
   encodePlan,
   fieldReference,
   i64Type,
   namedStruct,
   namedTableRead,
   planFromRoots,
-  project,
+  projectNamed,
   stringType,
 } from "substrait";
 
@@ -47,12 +46,10 @@ const input = namedTableRead(
 );
 
 const plan = planFromRoots([
-  {
-    input: project(input, [fieldReference(0), fieldReference(1)], {
-      common: emitFields([2, 3]),
-    }),
-    names: ["event", "event_id"],
-  },
+  projectNamed(input, [
+    { name: "event", expression: fieldReference(0) },
+    { name: "event_id", expression: fieldReference(1) },
+  ]),
 ]);
 
 const bytes = encodePlan(plan);
@@ -64,8 +61,11 @@ console.log(restored.version?.minor); // 109
 behavior. Use `createPlan` and `planRoot` to add plan metadata, extensions,
 detached expressions, or detached relations.
 
-Substrait projects append expressions to their input fields. `emitFields([2, 3])`
-selects the two appended values for this example's output.
+Substrait projects append expressions to their input fields. `projectNamed` computes
+the emit positions and root names together for flat results. Reads, filters, sorts,
+fetches, projects and explicit emit mappings supply their output width. Pass
+`{ inputWidth }` for other inputs. Use `project` and `emitFields` for custom
+mappings and supply depth-first names for nested results.
 
 ## Types, expressions, and relations
 

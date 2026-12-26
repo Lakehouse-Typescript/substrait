@@ -1,6 +1,6 @@
 {
   "name": "substrait",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Build, validate, and serialize Substrait query plans in TypeScript and JavaScript with Protocol Buffers.",
   "repository": {
     "type": "git",

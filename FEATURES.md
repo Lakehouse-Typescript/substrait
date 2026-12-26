@@ -1,5 +1,7 @@
 # Substrait features
 
+[Quick start](README.md#quickstart) · [substrait](README.md)
+
 ## Build query plans
 
 - Describe a named table, its field types and the expressions to evaluate over it.

@@ -1,13 +1,10 @@
-# substrait
+# Substrait — Query plans for TypeScript and JavaScript
 
-Node.js 22.15+ · [npm][lh-pkg] · [Ecosystem][lh-hub]
+Build, validate, and serialize Substrait query plans in TypeScript and JavaScript with Protocol Buffers. Read and write plans using the generated TypeScript bindings for Substrait v0.109.1.
 
-Build, validate, read, and write Substrait plans with a TypeScript model and
-protobuf serialization. The package targets the pinned Substrait v0.109.1
-schema and includes generated TypeScript bindings for that protocol version.
+Node.js 22.15+ · [`substrait` on npm][lh-pkg] · [Ecosystem][lh-hub]
 
 [Quick start](#quickstart) · [Features](https://github.com/Lakehouse-Typescript/substrait/blob/main/FEATURES.md) · [Development](#development) · [License](#license)
-
 
 ## Install
 

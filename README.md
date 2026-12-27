@@ -164,6 +164,17 @@ those totals. The Substrait schema sources and pinned version are included under
 `proto/`. Generate TypeScript bindings from those schemas with
 `npm run proto:generate`.
 
+### Validate a plan before execution
+
+The semantic checks follow field references through projections and nested
+names. They also exercise the depth limits for relations, expressions and
+types.
+
+```sh
+npm run build
+node --test test/semantic-validation.test.mjs
+```
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).

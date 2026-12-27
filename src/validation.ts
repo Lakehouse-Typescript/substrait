@@ -575,3 +575,7 @@ export function assertValidPlan(plan: PlanDocument): void {
   const issues = validatePlan(plan);
   if (issues.length > 0) throw new PlanValidationError(issues);
 }
+
+export function isPlanValidationError(error: unknown): error is PlanValidationError {
+  return error instanceof PlanValidationError;
+}

@@ -148,6 +148,13 @@ and a message. When using `assertValidPlan`, catch `PlanValidationError`
 and call `error.issuesFor("root-name-count")` to find the affected roots
 in traversal order.
 
+## Narrow caught errors
+
+Import `isPlanValidationError` from `substrait` or `substrait/errors`.
+`isPlanValidationError(error)` narrows a caught value to
+`PlanValidationError`. Use `error.issues` for the full diagnostic list or
+`error.issuesFor(code)` to select one kind.
+
 ## Development
 
 ```sh

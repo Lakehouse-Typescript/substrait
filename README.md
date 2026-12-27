@@ -16,10 +16,10 @@ npm install substrait
 
 ## Quickstart
 
-Create a plan that reads a table and projects two columns:
-
 Save this as `example.mts` and run `node --experimental-strip-types example.mts`.
-The decoded plan prints its minor version, `109`.
+It builds a plan for `analytics.events`, encodes it as protobuf bytes, then
+decodes those bytes and prints the minor version, `109`. The table name and
+column types describe the input, so you can run this with the package alone.
 
 ```ts
 import {
@@ -53,6 +53,10 @@ const bytes = encodePlan(plan);
 const restored = decodePlan(bytes);
 console.log(restored.version?.minor); // 109
 ```
+
+Field references use zero-based positions in the input schema. Here
+`fieldReference(0)` selects `event` and `fieldReference(1)` selects
+`event_id`. Swap the two entries in `projectNamed` to change the output order.
 
 `planFromRoots` supplies the current spec version and the default plan execution
 behavior. Use `createPlan` and `planRoot` to add plan metadata, extensions,

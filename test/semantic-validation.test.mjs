@@ -76,3 +76,14 @@ test("encoding rejects unknown relations instead of dropping the root input", ()
     assert.throws(() => encodePlan(plan), /Unknown Substrait relation/);
   }
 });
+
+test("validation failures group issues by their typed code", async () => {
+  const { assertValidPlan, PlanValidationError } = await import("substrait");
+  const plan = createPlan({ relations: [planRoot(read, ["only_one"])] });
+  assert.throws(() => assertValidPlan(plan), error => {
+    assert.ok(error instanceof PlanValidationError);
+    assert.deepEqual(error.issuesFor("root-name-count").map(issue => issue.path), ["relations[0].names"]);
+    assert.deepEqual(error.issuesFor("empty-root-name"), []);
+    return true;
+  });
+});

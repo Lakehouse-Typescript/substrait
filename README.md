@@ -141,6 +141,13 @@ The fetch skips ten rows and returns up to five. It preserves the input
 column, so the root needs one name. Sort the input on a stable, unique key
 before fetching successive pages.
 
+## Inspect validation diagnostics
+
+Each issue from `validatePlan` has a typed `PlanValidationCode`, a path
+and a message. When using `assertValidPlan`, catch `PlanValidationError`
+and call `error.issuesFor("root-name-count")` to find the affected roots
+in traversal order.
+
 ## Development
 
 ```sh

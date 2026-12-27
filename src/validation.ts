@@ -4,8 +4,60 @@ import { relationToProto, type RelationNode } from "./relations.js";
 import { namedStructFromProto, typeFromProto, type NamedStructNode, type SubstraitType } from "./types.js";
 import { ExecutionBehavior_VariableEvaluationMode } from "./proto/index.js";
 
+/** Machine-readable reasons returned by validatePlan. */
+export type PlanValidationCode =
+  | "condition-not-boolean"
+  | "cyclic-expression"
+  | "cyclic-relation"
+  | "cyclic-type"
+  | "duplicate-function-anchor"
+  | "empty-aggregate"
+  | "empty-field-name"
+  | "empty-root-name"
+  | "expression-depth"
+  | "field-out-of-range"
+  | "invalid-emit-index"
+  | "invalid-field-index"
+  | "invalid-function-anchor"
+  | "invalid-function-reference"
+  | "invalid-grouping-reference"
+  | "invalid-i16-literal"
+  | "invalid-i32-literal"
+  | "invalid-i64-literal"
+  | "invalid-i8-literal"
+  | "invalid-literal-type-variation"
+  | "invalid-table-name"
+  | "invalid-type-alias-reference"
+  | "invalid-type-reference"
+  | "invalid-type-variation"
+  | "invalid-variable-evaluation-mode"
+  | "invalid-version"
+  | "invalid-version-git-hash"
+  | "missing-aggregate-function"
+  | "missing-execution-behavior"
+  | "missing-expression"
+  | "missing-relation"
+  | "missing-relations"
+  | "missing-schema-struct"
+  | "missing-type"
+  | "missing-version"
+  | "plan-depth"
+  | "root-name-count"
+  | "schema-name-count"
+  | "schema-top-level-name-mismatch"
+  | "set-field-count"
+  | "set-input-count"
+  | "type-depth"
+  | "undeclared-function"
+  | "unknown-expression"
+  | "unknown-relation"
+  | "unspecified-variable-evaluation-mode"
+  | "wire-missing-field"
+  | "wire-missing-oneof"
+  | "wire-set-input-count";
+
 export interface PlanValidationIssue {
-  code: string;
+  code: PlanValidationCode;
   path: string;
   message: string;
 }
@@ -137,7 +189,7 @@ function validateProtoTree(
 
 export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
   const issues: PlanValidationIssue[] = [];
-  const add = (code: string, path: string, message: string) =>
+  const add = (code: PlanValidationCode, path: string, message: string) =>
     issues.push({ code, path, message });
 
   if (!Array.isArray(plan.relations) || plan.relations.length === 0) {
@@ -506,6 +558,11 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
 
 export class PlanValidationError extends Error {
   readonly issues: readonly PlanValidationIssue[];
+
+  /** Find diagnostics with a given code, in traversal order. */
+  issuesFor(code: PlanValidationCode): readonly PlanValidationIssue[] {
+    return this.issues.filter(issue => issue.code === code);
+  }
 
   constructor(issues: readonly PlanValidationIssue[]) {
     super(issues.map((issue) => `${issue.path}: ${issue.message}`).join("\n"));

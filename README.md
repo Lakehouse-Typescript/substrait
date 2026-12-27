@@ -119,6 +119,10 @@ output schemas. Extension relations retain their wire representation.
 
 ## Validate a bounded fetch
 
+The fetch skips ten rows and takes up to five. Its output still has the
+single `id` column, so the root needs one name. Changing the row limit
+leaves that check unchanged.
+
 ```js
 import {
   createPlan, fetch, i32Type, literalI64, namedStruct,
@@ -127,6 +131,7 @@ import {
 
 const events = namedTableRead(["events"], namedStruct([{ name: "id", type: i32Type() }]));
 const page = fetch(events, { offset: literalI64(10n), count: literalI64(5n) });
+/** @param {string[]} names */
 const plan = names => createPlan({ relations: [planRoot(page, names)] });
 console.log(validatePlan(plan(["id"]))); // []
 console.log(validatePlan(plan([])).map(issue => issue.code)); // ["root-name-count"]

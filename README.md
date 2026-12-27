@@ -4,11 +4,12 @@ Build, validate, and serialize Substrait query plans in TypeScript and JavaScrip
 
 Node.js 22.15+ · [`substrait` on npm][lh-pkg] · [Ecosystem][lh-hub]
 
-[Quick start](#quickstart) · [Features](https://github.com/Lakehouse-Typescript/substrait/blob/main/FEATURES.md) · [Development](#development) · [License](#license)
+[Quick start](#quickstart) · [Protobuf JSON](#protobuf-json) · [Validation](#validation) · [Features](https://github.com/Lakehouse-Typescript/substrait/blob/main/FEATURES.md) · [Development](#development) · [License](#license)
 
 ## Install
 
-The package requires Node.js 22.15 or newer:
+Use Node.js 22.15 or newer. Install the package as `substrait` for both
+the plan builders and the generated protobuf types.
 
 ```sh
 npm install substrait

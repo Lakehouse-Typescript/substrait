@@ -17,4 +17,4 @@
 - Serialize a plan into protobuf bytes with `encodePlan` and read it back with `decodePlan`.
 - Round-trip complete plans and standalone expressions through protobuf JSON.
 
-[Quickstart](README.md#quickstart) · [Types, expressions, and relations](README.md#types-expressions-and-relations) · [Protobuf JSON](README.md#protobuf-json) · [Validation](README.md#validation)
+[Quickstart](README.md#quickstart) · [Types, expressions, and relations](GUIDE.md#types-expressions-and-relations) · [Protobuf JSON](GUIDE.md#protobuf-json) · [Validation](README.md#validation)

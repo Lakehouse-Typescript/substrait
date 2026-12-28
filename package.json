@@ -29,7 +29,9 @@
     "proto",
     "LICENSE",
     "THIRD_PARTY_NOTICES",
-    "README.md"
+    "README.md",
+    "FEATURES.md",
+    "GUIDE.md"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

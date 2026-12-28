@@ -2,9 +2,11 @@
 
 Build and validate Substrait query plans in TypeScript or JavaScript. Exchange plans as Protobuf bytes or JSON using the generated bindings for Substrait v0.109.1.
 
-Node.js 22.15+ · [`substrait` on npm](https://www.npmjs.com/package/substrait) · [Features](https://github.com/Lakehouse-Typescript/substrait/blob/main/FEATURES.md) · [Plan builders and validation](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
+Node.js 22.15+ · [`substrait` on npm](https://www.npmjs.com/package/substrait) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/substrait/blob/main/FEATURES.md) · [Plan builders and validation](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
 
-## Quickstart
+<a id="quickstart"></a>
+
+## Quick start
 
 ```sh
 npm install substrait

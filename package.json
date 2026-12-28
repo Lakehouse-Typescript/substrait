@@ -53,6 +53,7 @@
     "lint:errors": "node scripts/check-error-contracts.mjs",
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && npm run test:run",
+    "test:sql": "npm run build && node scripts/sql-engines.mjs",
     "test:run": "node --test test/*.test.mjs",
     "test:coverage": "npm run build && c8 --exclude-after-remap --exclude 'src/proto/**' --exclude 'test/**' --reporter=text --reporter=lcov --check-coverage --lines 95 --statements 95 --functions 95 --branches 95 node --test test/*.test.mjs",
     "proto:generate": "buf generate",

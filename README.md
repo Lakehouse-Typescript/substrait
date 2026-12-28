@@ -51,4 +51,4 @@ The decoded minor version is `109`. Field references start at zero, so `fieldRef
 
 Use `validatePlan` to check field references, conditions and output names. The [bounded fetch example](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#validate-a-bounded-fetch) shows how to verify that a plan returns the expected columns.
 
-[Types and relations](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#types-expressions-and-relations) · [Protobuf JSON](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#protobuf-json) · [Development](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#development)
+[Run a plan as SQL](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#run-a-plan-as-sql) · [Types and relations](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#types-expressions-and-relations) · [Protobuf JSON](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#protobuf-json) · [Development](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#development)

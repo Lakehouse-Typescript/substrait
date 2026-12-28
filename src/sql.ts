@@ -1,7 +1,8 @@
-import type { Expression } from "./expressions.js";
+import { expressionFromProto, type Expression } from "./expressions.js";
 import type { PlanDocument } from "./plan.js";
+import { relationCommon } from "./relation-output.js";
 import type { RelationNode } from "./relations.js";
-import type { SubstraitType } from "./types.js";
+import { namedStructFromProto, type NamedStructNode, type SubstraitType } from "./types.js";
 import { assertValidPlan } from "./validation.js";
 
 export interface PlanSqlOptions {
@@ -135,17 +136,37 @@ export function planToSql(plan: PlanDocument, { dialect = "ansi" }: PlanSqlOptio
   const where: string[] = [];
   let order: string[] = [];
   let limit = "";
+
+  function scan(tableNames: readonly string[], schema: NamedStructNode): Column[] {
+    from = tableNames.map(identifier).join(".") + " AS src";
+    const names = schema.fields.map(field => field.name.toLowerCase());
+    if (new Set(names).size !== names.length) unsupported("ambiguous input fields");
+    return schema.fields.map(({ name, type }) => ({ sql: "src." + identifier(name), kind: kindOf(type) }));
+  }
+
   function visit(node: RelationNode): Column[] {
-    if (("advancedExtension" in node && node.advancedExtension) ||
-        ("common" in node && node.common?.advancedExtension)) unsupported("relation extension");
+    const common = relationCommon(node);
+    if (("advancedExtension" in node && node.advancedExtension) || common?.advancedExtension)
+      unsupported("relation extension");
     let result: Column[];
     switch (node.kind) {
       case "read": {
         if (node.tableAdvancedExtension) unsupported("table extension");
-        from = node.tableNames.map(identifier).join(".") + " AS src";
-        const names = node.schema.fields.map(field => field.name.toLowerCase());
-        if (new Set(names).size !== names.length) unsupported("ambiguous input fields");
-        result = node.schema.fields.map(({ name, type }) => ({ sql: "src." + identifier(name), kind: kindOf(type) }));
+        result = scan(node.tableNames, node.schema);
+        break;
+      }
+      case "wire:read": {
+        const read = node.value;
+        if (read.readType.case !== "namedTable" || !read.baseSchema) unsupported("expected a named table");
+        if (read.advancedExtension || read.readType.value.advancedExtension) unsupported("read extension");
+        const fields = scan(read.readType.value.names, namedStructFromProto(read.baseSchema));
+        for (const condition of [read.filter, read.bestEffortFilter]) {
+          if (condition) where.push(render(expressionFromProto(condition), fields).sql);
+        }
+        result = read.projection ? read.projection.select!.structItems.map(({ field, child }) => {
+          if (child) unsupported("nested read projection");
+          return fields[field];
+        }) : fields;
         break;
       }
       case "project": {
@@ -176,7 +197,7 @@ export function planToSql(plan: PlanDocument, { dialect = "ansi" }: PlanSqlOptio
       default:
         return unsupported("relation " + node.kind);
     }
-    const emit = node.common?.emitKind;
+    const emit = common?.emitKind;
     return emit?.case === "emit" ? emit.value.outputMapping.map(index => result[index]) : result;
   }
   const fields = visit(root.input);

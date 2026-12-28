@@ -1,5 +1,6 @@
 import { expressionFromProto, expressionToProto, type Expression } from "./expressions.js";
 import type { PlanDocument, PlanRelation } from "./plan.js";
+import { relationCommon } from "./relation-output.js";
 import { relationToProto, type RelationNode } from "./relations.js";
 import { namedStructFromProto, typeFromProto, type NamedStructNode, type SubstraitType } from "./types.js";
 import {
@@ -183,6 +184,7 @@ const wireRequiredFields: Record<string, readonly string[]> = {
   "substrait.AggregateRel": ["input"],
   "substrait.CrossRel": ["left", "right"],
   "substrait.DynamicParameterBinding": ["value"],
+  "substrait.Expression.MaskExpression": ["select"],
   "substrait.Expression.ScalarFunction": ["outputType"],
   "substrait.FetchRel": ["input"],
   "substrait.FilterRel": ["input", "condition"],
@@ -474,7 +476,7 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
   };
 
   const applyEmit = (relation: RelationNode, types: OutputTypes | undefined, path: string): OutputTypes | undefined => {
-    const common = "common" in relation ? relation.common : undefined;
+    const common = relationCommon(relation);
     if (common?.emitKind.case !== "emit" || !types) return types;
     return common.emitKind.value.outputMapping.map((index, position) => {
       if (!Number.isInteger(index) || index < 0 || index >= types.length) {
@@ -483,6 +485,12 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
       }
       return types[index];
     });
+  };
+
+  const checkTableName = (names: readonly string[], path: string) => {
+    if (!names.length || names.some(name => !name)) {
+      add("invalid-table-name", path + ".tableNames", "Named table reads require at least one non-empty name.");
+    }
   };
 
   const visitRelation = (relation: RelationNode, path: string, depth = 0): OutputTypes | undefined => {
@@ -506,22 +514,33 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
         validateWire(relation.value, path);
         break;
       case "read":
-        if (relation.tableNames.length === 0 || relation.tableNames.some((name) => name.length === 0)) {
-          add("invalid-table-name", path + ".tableNames", "Named table reads require at least one non-empty name.");
-        }
+        checkTableName(relation.tableNames, path);
         visitSchema(relation.schema, path + ".schema");
         output = relation.schema.fields.map((field) => field.type);
         break;
       case "wire:read": {
         validateWire(relationToProto(relation), path);
         const read = relation.value;
+        if (read.readType.case === "namedTable") checkTableName(read.readType.value.names, path);
         if (read.baseSchema) {
           const schema = namedStructFromProto(read.baseSchema);
           visitSchema(schema, path + ".schema");
           const fields = schema.fields.map((field) => field.type);
           if (read.filter) visitCondition(expressionFromProto(read.filter), path + ".filter", fields);
           if (read.bestEffortFilter) visitCondition(expressionFromProto(read.bestEffortFilter), path + ".bestEffortFilter", fields);
-          if (!read.projection) output = fields;
+          // Scan filters bind to the base schema. Emit then addresses the projected fields.
+          output = !read.projection ? fields : read.projection.select?.structItems.map(({ field, child }, index) => {
+            const fieldPath = path + ".projection.select.structItems[" + index + "].field";
+            if (!isInt32(field) || field < 0) {
+              add("invalid-field-index", fieldPath, "Projection field must be a non-negative int32 value.");
+            } else if (field >= fields.length) {
+              add("field-out-of-range", fieldPath, `Projection field ${field} is outside the ${fields.length}-field input.`);
+            } else if (!child) {
+              return fields[field];
+            }
+            // A child mask may change the nested type while keeping its top-level position.
+            return undefined;
+          });
         }
         break;
       }

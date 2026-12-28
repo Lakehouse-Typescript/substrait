@@ -5,6 +5,7 @@
 ## Build query plans
 
 - Describe a named table, its field types and the expressions to evaluate over it.
+- [Filter a table before selecting columns](GUIDE.md#filter-before-selecting-columns) and render the plan as ANSI or Spark SQL.
 - Combine filters, joins and projections. Use `projectNamed` to select and name the output columns together.
 
 ## Validate a plan

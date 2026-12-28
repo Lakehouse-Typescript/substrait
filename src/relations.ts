@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { relationCommon } from "./relation-output.js";
 import {
   AggregateRel_GroupingSchema,
   AggregateRel_MeasureSchema,
@@ -9,7 +10,6 @@ import {
   JoinRel_JoinType,
   JoinRelSchema,
   ProjectRelSchema,
-  ReadRel_NamedTableSchema,
   ReadRelSchema,
   RelCommonSchema,
   RelCommon_EmitSchema,
@@ -81,6 +81,15 @@ export interface NamedTableRead extends RelationOptions {
   tableNames: readonly string[];
   schema: NamedStructNode;
   tableAdvancedExtension?: AdvancedExtension;
+}
+
+export interface NamedTableReadOptions extends RelationOptions {
+  tableAdvancedExtension?: AdvancedExtension;
+  /** Evaluated against the full table schema, before projection and emit. */
+  filter?: Expression;
+  bestEffortFilter?: Expression;
+  /** Top-level base field ordinals in the desired output order. */
+  projection?: readonly number[];
 }
 
 export interface FilterRelation extends RelationOptions {
@@ -301,6 +310,25 @@ function sortFieldFromProto(sort: ProtoSortField): SortFieldNode | OpaqueSortFie
   return { expression: expressionFromProto(sort.expr!), direction };
 }
 
+function namedReadToProto(tableNames: readonly string[], schema: NamedStructNode, options: NamedTableReadOptions) {
+  const { common, advancedExtension, tableAdvancedExtension, filter, bestEffortFilter, projection } = options;
+  return create(ReadRelSchema, {
+    common,
+    baseSchema: namedStructToProto(schema),
+    advancedExtension,
+    readType: {
+      case: "namedTable",
+      value: { names: [...tableNames], advancedExtension: tableAdvancedExtension },
+    },
+    filter: filter && expressionToProto(filter),
+    bestEffortFilter: bestEffortFilter && expressionToProto(bestEffortFilter),
+    projection: projection && {
+      maintainSingularStruct: true,
+      select: { structItems: projection.map(field => ({ field })) },
+    },
+  });
+}
+
 export function relationToProto(relation: RelationNode): ProtoRel {
   if (relation.kind === "proto") return relation.value;
   if (isWireRelation(relation)) {
@@ -320,18 +348,7 @@ export function relationToProto(relation: RelationNode): ProtoRel {
       return create(RelSchema, {
         relType: {
           case: "read",
-          value: create(ReadRelSchema, {
-            common,
-            baseSchema: namedStructToProto(relation.schema),
-            advancedExtension,
-            readType: {
-              case: "namedTable",
-              value: create(ReadRel_NamedTableSchema, {
-                names: [...relation.tableNames],
-                advancedExtension: relation.tableAdvancedExtension,
-              }),
-            },
-          }),
+          value: namedReadToProto(relation.tableNames, relation.schema, relation),
         },
       });
     case "filter":
@@ -586,8 +603,14 @@ export function relationFromProto(relation: ProtoRel): RelationNode {
 export function namedTableRead(
   tableNames: readonly string[],
   schema: NamedStructNode,
-  options: RelationOptions & { tableAdvancedExtension?: AdvancedExtension } = {},
+  options: NamedTableReadOptions = {},
 ): RelationNode {
+  if (options.filter || options.bestEffortFilter || options.projection) {
+    if (options.projection?.some(field => !Number.isInteger(field) || field < 0 || field > 0x7fff_ffff)) {
+      throw new RangeError("Read projection must contain non-negative INT32 ordinals.");
+    }
+    return wireRelation("read", namedReadToProto(tableNames, schema, options));
+  }
   return { kind: "read", tableNames: [...tableNames], schema, ...options };
 }
 
@@ -613,17 +636,22 @@ export function project(input: RelationNode, expressions: readonly Expression[],
 }
 
 function projectedWidth(input: RelationNode): number {
-  if ("common" in input && input.common?.emitKind.case === "emit") {
-    return input.common.emitKind.value.outputMapping.length;
-  }
+  const emit = relationCommon(input)?.emitKind;
+  if (emit?.case === "emit") return emit.value.outputMapping.length;
   switch (input.kind) {
     case "read": return input.schema.fields.length;
+    case "wire:read": {
+      const { projection, baseSchema } = input.value;
+      const width = projection ? projection.select?.structItems.length : baseSchema?.struct?.types.length;
+      if (width !== undefined) return width;
+      break;
+    }
     case "filter":
     case "sort":
     case "fetch": return projectedWidth(input.input);
     case "project": return projectedWidth(input.input) + input.expressions.length;
-    default: throw new TypeError("Provide inputWidth for this relation or use project with an explicit emit mapping.");
   }
+  throw new TypeError("Provide inputWidth for this relation or use project with an explicit emit mapping.");
 }
 
 /** Build a plan root selecting just the named expressions, in order, from a flat output. */

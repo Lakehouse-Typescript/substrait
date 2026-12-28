@@ -16,6 +16,36 @@ fetches, projects and explicit emit mappings supply their output width. Pass
 `{ inputWidth }` for other inputs. Use `project` and `emitFields` for custom
 mappings and supply depth-first names for nested results.
 
+### Filter before selecting columns
+
+Read active orders and return just the city. Both `filter` and `bestEffortFilter`
+use the full table schema. The projection lists field positions in output order,
+then `emitFields` selects positions from that projection. Here the city moves
+from position 2 to position 0. `projectNamed` uses this new position.
+
+```ts
+import {
+  booleanType, emitFields, fieldReference, i32Type, namedStruct, namedTableRead,
+  planFromRoots, planToSql, projectNamed, stringType,
+} from "substrait";
+
+const cities = namedTableRead(["orders"], namedStruct([
+  { name: "id", type: i32Type() },
+  { name: "active", type: booleanType() },
+  { name: "city", type: stringType() },
+]), {
+  filter: fieldReference(1),
+  projection: [2, 0],
+  common: emitFields([0]),
+});
+const root = projectNamed(cities, [{ name: "town", expression: fieldReference(0) }]);
+console.log(planToSql(planFromRoots([root])));
+// SELECT src."city" AS "town" FROM "orders" AS src WHERE src."active"
+```
+
+The SQL renderer applies both filters when present and supports top-level read
+projections. Binary and JSON plans retain nested projection masks.
+
 ## Run a plan as SQL
 
 Use the decoded `restored` plan from the quick start. Register the named table with your SQL engine and run the returned query.
@@ -31,7 +61,7 @@ The default uses ANSI double-quoted identifiers. Spark mode uses backticks and S
 
 Start with one named table and a flat schema of booleans, signed integers or strings. Apply filters and projections, one sort and one bounded fetch. Projections can select or reorder fields after the fetch. For conditions, declare the standard Substrait comparison functions (`equal`, `not_equal`, `lt`, `lte`, `gt`, `gte`, `is_null`, `is_not_null`) or boolean functions (`and`, `or`, `not`) with their extension URNs. Use matching operand types and literal nonnegative i32 or i64 row counts within JavaScript’s safe integer range.
 
-`planToSql` runs `assertValidPlan` first. A `TypeError` identifies features outside this subset. With built Iceberg SQL and DataFusion sibling checkouts, run `npm run test:sql` to compare the ordered rows from two binary plans on both engines.
+`planToSql` runs `assertValidPlan` first. A `TypeError` identifies features outside this subset. With built Iceberg SQL and DataFusion sibling checkouts, run `npm run test:sql` to compare the ordered rows from the binary plans on both engines.
 
 ## Types, expressions, and relations
 

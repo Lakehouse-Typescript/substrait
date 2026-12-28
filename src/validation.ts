@@ -2,7 +2,11 @@ import { expressionFromProto, expressionToProto, type Expression } from "./expre
 import type { PlanDocument, PlanRelation } from "./plan.js";
 import { relationToProto, type RelationNode } from "./relations.js";
 import { namedStructFromProto, typeFromProto, type NamedStructNode, type SubstraitType } from "./types.js";
-import { ExecutionBehavior_VariableEvaluationMode } from "./proto/index.js";
+import {
+  ExecutionBehavior_VariableEvaluationMode,
+  type AggregateRel_Grouping,
+  type Expression as ProtoExpression,
+} from "./proto/index.js";
 
 /** Machine-readable reasons returned by validatePlan. */
 export type PlanValidationCode =
@@ -17,6 +21,7 @@ export type PlanValidationCode =
   | "expression-depth"
   | "field-out-of-range"
   | "invalid-emit-index"
+  | "invalid-fetch-type"
   | "invalid-field-index"
   | "invalid-function-anchor"
   | "invalid-function-reference"
@@ -41,6 +46,7 @@ export type PlanValidationCode =
   | "missing-schema-struct"
   | "missing-type"
   | "missing-version"
+  | "negative-fetch-bound"
   | "plan-depth"
   | "root-name-count"
   | "schema-name-count"
@@ -52,6 +58,7 @@ export type PlanValidationCode =
   | "unknown-expression"
   | "unknown-relation"
   | "unspecified-variable-evaluation-mode"
+  | "unused-grouping-expression"
   | "wire-missing-field"
   | "wire-missing-oneof"
   | "wire-set-input-count";
@@ -76,6 +83,67 @@ function validI8(value: number): boolean {
 
 function validI16(value: number): boolean {
   return Number.isInteger(value) && value >= -32_768 && value <= 32_767;
+}
+
+// FetchRel assigns special meanings to null. Check only statically known values
+// and types, leaving evaluation of parameters and functions to the consumer.
+function checkFetchBound(kind: string | undefined, value: unknown, path: string, issues: PlanValidationIssue[]): void {
+  if (!kind || ["null", "proto", "unbound", "alias", "userDefined"].includes(kind)) return;
+  if (!["i8", "i16", "i32", "i64"].includes(kind)) {
+    issues.push({ code: "invalid-fetch-type", path, message: "Fetch bounds must evaluate to an integer or null." });
+  } else if ((typeof value === "number" || typeof value === "bigint") && value < 0) {
+    issues.push({ code: "negative-fetch-bound", path, message: "Fetch bounds must be non-negative." });
+  }
+}
+
+function checkWireBound(expr: ProtoExpression, path: string, issues: PlanValidationIssue[]): void {
+  const rex = expr.rexType;
+  if (rex?.case === "literal") {
+    const literal = rex.value.literalType;
+    if (literal) checkFetchBound(literal.case, literal.value, path, issues);
+  } else if (rex?.case === "cast" || rex?.case === "dynamicParameter") {
+    checkFetchBound(rex.value.type?.kind?.case, undefined, path, issues);
+  } else if (rex?.case === "scalarFunction" || rex?.case === "windowFunction") {
+    checkFetchBound(rex.value.outputType?.kind?.case, undefined, path, issues);
+  }
+}
+
+function checkGroupings(
+  count: number,
+  groupings: readonly (readonly number[] | AggregateRel_Grouping)[],
+  measureCount: number,
+  path: string,
+  issues: PlanValidationIssue[],
+): void {
+  // A second grouping set adds a grouping-set ID to the direct output.
+  const first = groupings[0];
+  const legacy = first && "groupingExpressions" in first && first.groupingExpressions.length > 0;
+  const hasGroupOutput = count > 0 || groupings.length > 1 || legacy;
+  if (!measureCount && (!groupings.length || !hasGroupOutput)) {
+    issues.push({ code: "empty-aggregate", path, message: "Aggregate requires a grouping set or measure and at least one output column." });
+  }
+  const referenced = new Set<number>();
+  groupings.forEach((grouping, groupIndex) => {
+    const wire = "expressionReferences" in grouping;
+    const refs = wire ? grouping.expressionReferences : grouping;
+    const groupPath = path + ".groupings[" + groupIndex + "]" + (wire ? ".expressionReferences" : "");
+    refs.forEach((reference, index) => {
+      if (!Number.isInteger(reference) || reference < 0 || reference >= count) {
+        issues.push({
+          code: "invalid-grouping-reference", path: groupPath + "[" + index + "]",
+          message: "Grouping reference must point to a grouping expression.",
+        });
+      } else referenced.add(reference);
+    });
+  });
+  for (let index = 0; index < count; index++) {
+    if (!referenced.has(index)) {
+      issues.push({
+        code: "unused-grouping-expression", path: path + ".groupingExpressions[" + index + "]",
+        message: "Each grouping expression must appear in a grouping set.",
+      });
+    }
+  }
 }
 
 function nestedNamedFieldCount(
@@ -112,9 +180,11 @@ const wireOneofs: Record<string, readonly string[]> = {
 
 const wireRequiredFields: Record<string, readonly string[]> = {
   "substrait.AggregateFunction": ["outputType"],
+  "substrait.AggregateRel": ["input"],
   "substrait.CrossRel": ["left", "right"],
   "substrait.DynamicParameterBinding": ["value"],
   "substrait.Expression.ScalarFunction": ["outputType"],
+  "substrait.FetchRel": ["input"],
   "substrait.FilterRel": ["input", "condition"],
   "substrait.JoinRel": ["left", "right", "expression"],
   "substrait.NamedLambda": ["lambda"],
@@ -181,6 +251,15 @@ function validateProtoTree(
       path: `${path}.inputs`,
       message: "Set relation requires at least two inputs.",
     });
+  }
+  if (typeName === "substrait.FetchRel") {
+    for (const field of ["offsetExpr", "countExpr"]) {
+      if (record[field]) checkWireBound(record[field] as ProtoExpression, path + "." + field, issues);
+    }
+  }
+  if (typeName === "substrait.AggregateRel" && Array.isArray(record.groupings) &&
+      Array.isArray(record.groupingExpressions) && Array.isArray(record.measures)) {
+    checkGroupings(record.groupingExpressions.length, record.groupings, record.measures.length, path, issues);
   }
   for (const [key, child] of Object.entries(record)) {
     if (key !== "$typeName") validateProtoTree(child, `${path}.${key}`, issues, visited, functionAnchors, booleanOutputDefaults, depth + 1);
@@ -347,6 +426,17 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
     }
   };
 
+  const visitFetchBound = (expression: Expression, path: string, input?: OutputTypes) => {
+    const type = visitExpression(expression, path, input);
+    if (expression.kind === "literal") {
+      checkFetchBound(expression.literalType, expression.literalType === "null" ? null : expression.value, path, issues);
+    } else if (expression.kind === "proto" || expression.kind.startsWith("wire:")) {
+      checkWireBound(expressionToProto(expression), path, issues);
+    } else {
+      checkFetchBound(type?.kind, undefined, path, issues);
+    }
+  };
+
   const visitSchema = (schema: NamedStructNode, path: string): void => {
     if (schema.structPresent === false) {
       add("missing-schema-struct", `${path}.struct`, "Named schemas require a struct definition.");
@@ -449,8 +539,8 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
       }
       case "fetch":
         output = child(relation.input, "input");
-        if (relation.offset) visitExpression(relation.offset, path + ".offset");
-        if (relation.count) visitExpression(relation.count, path + ".count");
+        if (relation.offset) visitFetchBound(relation.offset, path + ".offset", output);
+        if (relation.count) visitFetchBound(relation.count, path + ".count", output);
         break;
       case "join":
       case "cross": {
@@ -484,13 +574,7 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
         const input = child(relation.input, "input");
         const groups = relation.groupingExpressions.map((expression, index) =>
           visitExpression(expression, path + ".groupingExpressions[" + index + "]", input));
-        relation.groupings.forEach((grouping, groupingIndex) => {
-          grouping.forEach((reference, index) => {
-            if (!Number.isInteger(reference) || reference < 0 || reference >= groups.length) {
-              add("invalid-grouping-reference", path + ".groupings[" + groupingIndex + "][" + index + "]", "Grouping reference must point to a grouping expression.");
-            }
-          });
-        });
+        checkGroupings(groups.length, relation.groupings, relation.measures.length, path, issues);
         const measures = relation.measures.map((measure, index) => {
           const measurePath = path + ".measures[" + index + "]";
           if (!measure.function) {
@@ -508,9 +592,6 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
           return measure.function.outputType && typeFromProto(measure.function.outputType);
         });
         output = [...groups, ...measures, ...(relation.groupings.length > 1 ? [{ kind: "i32" } as SubstraitType] : [])];
-        if (relation.groupings.length === 0 && relation.measures.length === 0) {
-          add("empty-aggregate", path, "Aggregate requires at least one grouping set or measure.");
-        }
         break;
       }
       case "set": {

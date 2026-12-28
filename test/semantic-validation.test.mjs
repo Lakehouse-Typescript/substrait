@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { create } from "@bufbuild/protobuf";
 import {
-  Proto, booleanType, createPlan, encodePlan, fieldReference, filter, i32Type, literalString,
-  listType, namedStruct, namedTableRead, planRoot, project, scalarFunction, structType,
-  validatePlan,
+  Proto, aggregate, booleanType, createPlan, decodePlan, encodePlan, expressionToProto, fetch,
+  fieldReference, filter, i32Type, i64Type, literalBoolean, literalFP64, literalI8, literalI16,
+  literalI32, literalI64, literalNull, literalString, listType, namedStruct, namedTableRead,
+  parsePlanJson, planRoot, project, relationToProto, scalarFunction, stringifyPlanJson, structType, typeToProto,
+  validatePlan, wireExpression, wireRelation,
 } from "../dist/index.js";
 
 const read = namedTableRead(["events"], namedStruct([
@@ -17,6 +19,75 @@ const declaration = (functionAnchor) => create(Proto.SimpleExtensionDeclarationS
   mappingType: { case: "extensionFunction", value: create(Proto.SimpleExtensionDeclaration_ExtensionFunctionSchema, {
     functionAnchor, name: "example",
   }) },
+});
+
+function checkRoundTrips(input, names, expected, extensions = []) {
+  const plan = createPlan({ relations: [planRoot(input, names)], extensions });
+  for (const document of [plan, decodePlan(encodePlan(plan)), parsePlanJson(stringifyPlanJson(plan))]) {
+    assert.deepEqual(validatePlan(document).map(({ code, path }) => [code, path]), expected);
+  }
+}
+
+test("fetch validates the sign and type of each known bound across binary and JSON plans", () => {
+  for (const offset of [literalI8(-1), literalI16(-2), literalI32(-3), literalI64(-(1n << 63n))]) {
+    for (const count of [literalString("10"), literalBoolean(true), literalFP64(1)]) {
+      checkRoundTrips(fetch(read, { offset, count }), ["id", "active"], [
+        ["negative-fetch-bound", "relations[0].input.offset"],
+        ["invalid-fetch-type", "relations[0].input.count"],
+      ]);
+    }
+  }
+  const parameter = (type) => wireExpression("dynamicParameter", create(Proto.DynamicParameterSchema, {
+    type: typeToProto(type), parameterReference: 2,
+  }));
+  checkRoundTrips(fetch(read, {
+    offset: parameter(booleanType()), count: scalarFunction(7, [], booleanType()),
+  }), ["id", "active"], [
+    ["invalid-fetch-type", "relations[0].input.offset"],
+    ["invalid-fetch-type", "relations[0].input.count"],
+  ], [declaration(7)]);
+  const wire = expressionToProto(literalI64(-4n));
+  checkRoundTrips(fetch(read, { count: fieldReference(1), offset: fieldReference(2) }), ["id", "active"], [
+    ["field-out-of-range", "relations[0].input.offset.index"],
+    ["invalid-fetch-type", "relations[0].input.count"],
+  ]);
+  checkRoundTrips(fetch(read, { count: wireExpression("literal", wire.rexType.value) }), ["id", "active"],
+    [["negative-fetch-bound", "relations[0].input.count"]]);
+  for (const count of [undefined, literalI64((1n << 63n) - 1n), literalI8(0), literalNull(i32Type("nullable")),
+    parameter(i64Type()), scalarFunction(7, [], i64Type())]) {
+    checkRoundTrips(fetch(read, { offset: literalNull(i64Type("nullable")), count }), ["id", "active"], [], [declaration(7)]);
+  }
+});
+
+test("each grouping expression must occur in at least one grouping set", () => {
+  const groupingExpressions = [fieldReference(0), fieldReference(1)];
+  checkRoundTrips(aggregate(read, { groupingExpressions, groupings: [[1], [], [0, 1]] }),
+    ["id", "active", "group"], []);
+  checkRoundTrips(aggregate(read, { groupingExpressions, groupings: [[], [1, 2]] }),
+    ["id", "active", "group"], [
+      ["invalid-grouping-reference", "relations[0].input.groupings[1][1]"],
+      ["unused-grouping-expression", "relations[0].input.groupingExpressions[0]"],
+    ]);
+  checkRoundTrips(aggregate(read, { groupings: [[]] }), [], [["empty-aggregate", "relations[0].input"]]);
+  const measure = create(Proto.AggregateFunctionSchema, { functionReference: 7, outputType: typeToProto(i64Type()) });
+  checkRoundTrips(aggregate(read, { groupings: [[]], measures: [{ function: measure }] }), ["n"], [], [declaration(7)]);
+});
+
+test("raw protobuf relations keep fetch and grouping diagnostics at their wire paths", () => {
+  const raw = (input) => {
+    const { relType } = relationToProto(input);
+    return wireRelation(relType.case, relType.value);
+  };
+  const plan = createPlan({ relations: [
+    planRoot(raw(fetch(read, { count: literalI32(-1), offset: literalString("two") })), ["id", "active"]),
+    planRoot(raw(aggregate(read, { groupingExpressions: [fieldReference(0)], groupings: [[9]] })), ["id"]),
+  ] });
+  assert.deepEqual(validatePlan(plan).map(({ code, path }) => [code, path]), [
+    ["invalid-fetch-type", "relations[0].input.relType.value.offsetExpr"],
+    ["negative-fetch-bound", "relations[0].input.relType.value.countExpr"],
+    ["invalid-grouping-reference", "relations[1].input.relType.value.groupings[0].expressionReferences[0]"],
+    ["unused-grouping-expression", "relations[1].input.relType.value.groupingExpressions[0]"],
+  ]);
 });
 
 test("checks field scope, condition types, function declarations and root names", () => {

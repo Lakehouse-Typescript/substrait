@@ -80,7 +80,12 @@ same workflow for standalone expressions.
 `PlanValidationError` when validation finds problems.
 Validation checks field references, boolean conditions, declared function
 anchors, emit mappings, and flattened root names for relations with known
-output schemas. Extension relations retain their wire representation.
+output schemas. Each grouping expression belongs to at least one grouping set.
+An aggregate produces at least one column, such as a count over an empty grouping set.
+Fetch bounds accept nonnegative integers. A null offset starts at the first
+row and a null count selects all remaining rows. Validation checks known
+types and literal values. The execution engine evaluates dynamic bounds.
+Extension relations retain their wire representation.
 
 ## Validate a bounded fetch
 

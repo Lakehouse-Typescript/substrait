@@ -786,7 +786,7 @@ describe("plan document, codecs, and validation", () => {
         groupings: [[0]], groupingExpressions: [fieldReference(0)],
         measures: [aggregateMeasure(aggregateFn, literalBoolean(true))],
       }),
-      aggregate(read, { groupings: [[]] }),
+      aggregate(read, { groupings: [[]], measures: [aggregateMeasure(aggregateFn)] }),
       setOperation([read, read], "union-all"),
       relationFromProto(create(Proto.RelSchema, {
         relType: { case: "extensionLeaf", value: create(Proto.ExtensionLeafRelSchema) },

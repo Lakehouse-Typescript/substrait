@@ -85,6 +85,7 @@ test("standard function URNs, signatures, type checks and null ordering", () => 
 
 test("invalid and unsupported plans fail before producing SQL", () => {
   assert.throws(() => planToSql(plan(filter(read, fieldReference(8)))), PlanValidationError);
+  assert.throws(() => planToSql(plan(fetch(read, { count: literalI32(-1) }))), PlanValidationError);
   const one = planRoot(read, names);
   const count = literalI64(2n);
   const bounded = fetch(read, { count });
@@ -98,7 +99,6 @@ test("invalid and unsupported plans fail before producing SQL", () => {
     planFromRoots([{ input: cross(read, read), names: [...names, ...names] }]),
     planFromRoots([{ input: project(read, [], {common:emitFields([])}), names: [] }]),
     plan(fetch(read, { offset: count })),
-    plan(fetch(read, { count: literalI32(-1) })),
     plan(fetch(read, { count: literalI64(1n << 55n) })),
     plan(fetch(read, { count: fieldReference(0) })),
     plan(filter(bounded, fieldReference(1))),

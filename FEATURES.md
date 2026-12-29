@@ -17,5 +17,6 @@
 
 - Serialize a plan into protobuf bytes with `encodePlan` and read it back with `decodePlan`.
 - Round-trip complete plans and standalone expressions through protobuf JSON.
+- [Compile a named table query](GUIDE.md#compile-a-named-table-query) from a document or binary plan for native execution in Velox.
 
 [Quickstart](README.md#quickstart) · [Types, expressions, and relations](GUIDE.md#types-expressions-and-relations) · [Protobuf JSON](GUIDE.md#protobuf-json) · [Validation](README.md#validation)

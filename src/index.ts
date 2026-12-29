@@ -7,3 +7,6 @@ export * from "./validation.js";
 export type { SubstraitJsonOptions } from "./proto-json.js";
 export * as Proto from "./proto/index.js";
 export * from "./sql.js";
+export {
+  compileNamedTableQuery, type NamedTableQuery, type QueryExpression, type QueryFunction, type QueryType,
+} from "./named-table-query.js";

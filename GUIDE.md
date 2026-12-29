@@ -46,6 +46,41 @@ console.log(planToSql(planFromRoots([root])));
 The SQL renderer applies both filters when present and supports top-level read
 projections. Binary and JSON plans retain nested projection masks.
 
+## Compile a named table query
+
+Use `compileNamedTableQuery` with a plan document or encoded bytes. The result
+describes the source table, its typed fields, predicates, ordering, optional
+page bounds and named output expressions. Every bound field index points back
+to the original table. A projection can hide a sort key while the engine
+continues to order by that key. Give each output a unique name so every
+column has its own property in a row object.
+
+Use `declareFunctions` to connect the anchors in your expressions to extension
+names. Functions from the same extension share a URN entry.
+
+```ts
+import {
+  booleanType, compileNamedTableQuery, declareFunctions, encodePlan,
+  fieldReference, filter, i64Type, literalI64, namedStruct, namedTableRead,
+  planFromRoots, planToSql, projectNamed, scalarFunction,
+} from "substrait";
+
+const orders = namedTableRead(["orders"], namedStruct([{ name: "id", type: i64Type() }]));
+const recent = scalarFunction(7, [fieldReference(0), literalI64(9007199254740993n)], booleanType());
+const root = projectNamed(filter(orders, recent), [{ name: "order_id", expression: fieldReference(0) }]);
+const bytes = encodePlan(planFromRoots([root], declareFunctions([
+  { anchor: 7, urn: "extension:io.substrait:functions_comparison", name: "gte:i64_i64" },
+])));
+const query = compileNamedTableQuery(bytes);
+console.log(query.table, query.fields, planToSql(bytes));
+```
+
+Pass `query` and a table resolver to
+[`fromSubstrait` in Velox](https://github.com/Lakehouse-Typescript/velox-typescript/blob/main/docs/SUBSTRAIT.md).
+The resolver receives the table name segments and source fields. It returns
+a plan such as an Arrow scan. The compiler and the SQL renderer accept the
+same flat query subset described below.
+
 ## Run a plan as SQL
 
 Use the decoded `restored` plan from the quick start. Register the named table with your SQL engine and run the returned query.

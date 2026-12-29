@@ -1,6 +1,6 @@
-# Substrait — TypeScript query plans and Protocol Buffers
+# Substrait
 
-Build and validate Substrait query plans in TypeScript or JavaScript. Exchange plans as Protobuf bytes or JSON using the generated bindings for Substrait v0.109.1.
+Build a query plan in TypeScript or JavaScript, validate it and send it to another engine as Protobuf bytes or JSON. The generated bindings follow Substrait v0.109.1.
 
 Node.js 22.15+ · [`substrait` on npm](https://www.npmjs.com/package/substrait) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/substrait/blob/main/FEATURES.md) · [Plan builders and validation](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
 
@@ -12,7 +12,7 @@ Node.js 22.15+ · [`substrait` on npm](https://www.npmjs.com/package/substrait) 
 npm install substrait
 ```
 
-Save this as `example.mts` and run `node --experimental-strip-types example.mts`. The example describes the schema of `analytics.events`, selects two columns and round-trips the plan entirely in memory.
+Save this as `example.mts` and run `node --experimental-strip-types example.mts`. It uses the schema of `analytics.events` to build and encode a plan that selects two columns. The table itself can stay on another machine.
 
 ```ts
 import {
@@ -47,7 +47,13 @@ const restored = decodePlan(bytes);
 console.log(restored.version?.minor); // 109
 ```
 
-The decoded minor version is `109`. Field references start at zero, so `fieldReference(0)` selects `event`. Swap the entries in `projectNamed` to change the output order.
+Decoding the plan prints `109`, the minor version of Substrait. Field positions start at zero, so `fieldReference(0)` selects `event`. Swap the two entries in `projectNamed` to reverse the output columns.
+
+Once you have the bytes, you can use them in three ways.
+
+- Inspect the table and fields with [`compileNamedTableQuery(bytes)`](GUIDE.md#compile-a-named-table-query).
+- Run the compiled query with [`fromSubstrait` in Velox](https://github.com/Lakehouse-Typescript/velox-typescript/blob/main/docs/SUBSTRAIT.md) and a function that resolves the table name to a data source.
+- Generate SQL with `planToSql(bytes)`.
 
 ## Validation
 

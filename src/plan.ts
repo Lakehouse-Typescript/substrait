@@ -14,6 +14,8 @@ import {
   PlanRelSchema,
   PlanSchema,
   RelRootSchema,
+  SimpleExtensionDeclarationSchema,
+  SimpleExtensionURNSchema,
   VersionSchema,
   type DynamicParameterBinding,
   type ExecutionBehavior,
@@ -95,6 +97,42 @@ export interface PlanRootInput {
   names: readonly string[];
   detachedExpressions?: readonly Expression[];
   detachedRels?: readonly RelationNode[];
+}
+
+export interface FunctionDeclaration {
+  /** Reference used by scalarFunction or an aggregate measure. */
+  readonly anchor: number;
+  /** For example, extension:io.substrait:functions_comparison. */
+  readonly urn: string;
+  /** Function name, including the argument signature when applicable. */
+  readonly name: string;
+}
+
+/** Assign one URN anchor per extension and keep the caller's function anchors. */
+export function declareFunctions(declarations: readonly FunctionDeclaration[]) {
+  const urns = new Map<string, number>();
+  const anchors = new Set<number>();
+  const extensionUrns: SimpleExtensionURN[] = [];
+  const extensions = declarations.map(({ anchor, urn, name }) => {
+    if (!Number.isInteger(anchor) || anchor < 0 || anchor > 0xffff_ffff)
+      throw new RangeError("Function anchor must be a uint32");
+    if (anchors.has(anchor)) throw new TypeError("Duplicate function anchor " + anchor);
+    anchors.add(anchor);
+    if (typeof urn !== "string" || !urn.trim() || typeof name !== "string" || !name.trim())
+      throw new TypeError("A function declaration requires a URN and a name");
+    let reference = urns.get(urn);
+    if (reference === undefined) {
+      reference = urns.size + 1;
+      urns.set(urn, reference);
+      extensionUrns.push(create(SimpleExtensionURNSchema, { extensionUrnAnchor: reference, urn }));
+    }
+    return create(SimpleExtensionDeclarationSchema, {
+      mappingType: { case: "extensionFunction", value: {
+        functionAnchor: anchor, extensionUrnReference: reference, name,
+      } },
+    });
+  });
+  return { extensionUrns, extensions };
 }
 
 export function createPlan(options: PlanOptions = {}): PlanDocument {

@@ -10,3 +10,4 @@ export * from "./sql.js";
 export {
   compileNamedTableQuery, type NamedTableQuery, type QueryExpression, type QueryFunction, type QueryType,
 } from "./named-table-query.js";
+export * from "./relational-query.js";

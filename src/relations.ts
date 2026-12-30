@@ -1,12 +1,15 @@
 import { create } from "@bufbuild/protobuf";
 import { relationCommon } from "./relation-output.js";
 import {
+  AggregateFunctionSchema,
+  AggregationPhase,
   AggregateRel_GroupingSchema,
   AggregateRel_MeasureSchema,
   AggregateRelSchema,
   CrossRelSchema,
   FetchRelSchema,
   FilterRelSchema,
+  FunctionArgumentSchema,
   JoinRel_JoinType,
   JoinRelSchema,
   ProjectRelSchema,
@@ -35,7 +38,9 @@ import {
 import {
   namedStructFromProto,
   namedStructToProto,
+  typeToProto,
   type NamedStructNode,
+  type SubstraitType,
 } from "./types.js";
 
 export type JoinType =
@@ -650,6 +655,12 @@ function projectedWidth(input: RelationNode): number {
     case "sort":
     case "fetch": return projectedWidth(input.input);
     case "project": return projectedWidth(input.input) + input.expressions.length;
+    case "join":
+      if (!input.joinType || input.joinType === "inner" || input.joinType === "left")
+        return projectedWidth(input.left) + projectedWidth(input.right);
+      break;
+    case "aggregate":
+      return input.groupingExpressions.length + input.measures.length + (input.groupings.length > 1 ? 1 : 0);
   }
   throw new TypeError("Provide inputWidth for this relation or use project with an explicit emit mapping.");
 }
@@ -737,6 +748,23 @@ export function setOperation(
   options: RelationOptions = {},
 ): RelationNode {
   return { kind: "set", inputs: [...inputs], operation, ...options };
+}
+
+/** Construct a complete initial-to-result measure from ordinary value expressions. */
+export function aggregateCall(
+  functionReference: number,
+  arguments_: readonly Expression[],
+  outputType: SubstraitType,
+): AggregateMeasureNode {
+  if (!Number.isInteger(functionReference) || functionReference < 0 || functionReference > 0xffff_ffff)
+    throw new RangeError("Function reference must fit uint32.");
+  return aggregateMeasure(create(AggregateFunctionSchema, {
+    functionReference,
+    phase: AggregationPhase.INITIAL_TO_RESULT,
+    arguments: arguments_.map(argument =>
+      create(FunctionArgumentSchema, { argType: { case: "value", value: expressionToProto(argument) } })),
+    outputType: typeToProto(outputType),
+  }));
 }
 
 export function aggregateMeasure(

@@ -1,6 +1,7 @@
 import { expressionFromProto, type Expression } from "./expressions.js";
 import { decodePlan, type PlanDocument } from "./plan.js";
 import { relationCommon } from "./relation-output.js";
+import type { QuerySelect, RelationalQuery } from "./relational-query.js";
 import type { RelationNode } from "./relations.js";
 import { namedStructFromProto, type NamedStructNode, type SubstraitType } from "./types.js";
 import { assertValidPlan } from "./validation.js";
@@ -35,11 +36,11 @@ export class UnsupportedQueryFeature extends TypeError {
   }
 }
 
-function unsupported(feature: string): never {
+export function unsupported(feature: string): never {
   throw new UnsupportedQueryFeature(feature);
 }
 
-function kindOf(type: SubstraitType): QueryType {
+export function kindOf(type: SubstraitType): QueryType {
   if ("typeVariationReference" in type && type.typeVariationReference) unsupported("type variation");
   if (!types.has(type.kind)) unsupported("type " + type.kind);
   return type.kind as QueryType;
@@ -108,6 +109,18 @@ function identifier(name: string): string {
  * Engines can translate the result directly, without parsing rendered SQL.
  */
 export function compileNamedTableQuery(source: PlanDocument | Uint8Array): NamedTableQuery {
+  const context = prepareQuery(source);
+  const { input, filters, projection, orderBy, fetch, fields } = bindSelect(context, context.root.input, context.root.names);
+  if (input.kind !== "scan") return unsupported("expected one named table");
+  return {
+    table: input.table, fields: input.fields, filters, orderBy,
+    projection: projection.map((expression, i) => ({ name: fields[i].name, expression })),
+    ...(fetch && { fetch }),
+  };
+}
+
+/** Decode and validate once for all blocks, including both sides of each join. */
+export function prepareQuery(source: PlanDocument | Uint8Array) {
   const plan = source instanceof Uint8Array ? decodePlan(source) : source;
   assertValidPlan(plan);
   const root = plan.relations[0];
@@ -135,19 +148,29 @@ export function compileNamedTableQuery(source: PlanDocument | Uint8Array): Named
     }
   }
 
-  let table: string[] = [];
-  let fields: NamedTableQuery["fields"] = [];
+  return { root, declared, bind };
+}
+
+export type QueryContext = ReturnType<typeof prepareQuery>;
+
+/** Bind a chain of unary operators to one input. Join and aggregation start new ordinal scopes. */
+export function bindSelect(
+  { bind }: QueryContext, relation: RelationNode, aliases?: readonly string[],
+  resolve?: (node: RelationNode) => RelationalQuery,
+): QuerySelect {
+  let source!: RelationalQuery;
   const filters: QueryExpression[] = [];
   let orderBy: NamedTableQuery["orderBy"] = [];
   let fetch: NamedTableQuery["fetch"];
 
   function scan(tableNames: readonly string[], schema: NamedStructNode): QueryExpression[] {
-    table = tableNames.map(identifier);
+    const table = tableNames.map(identifier);
     const names = schema.fields.map(field => identifier(field.name).toLowerCase());
     if (new Set(names).size !== names.length) unsupported("ambiguous input fields");
-    fields = schema.fields.map(({ name, type }) => ({
+    const fields = schema.fields.map(({ name, type }) => ({
       name, type: kindOf(type), nullable: !("nullability" in type) || type.nullability !== "required",
     }));
+    source = { kind: "scan", table, fields };
     return fields.map(({ type }, index) => ({ kind: "field", type, index }));
   }
 
@@ -202,19 +225,35 @@ export function compileNamedTableQuery(source: PlanDocument | Uint8Array): Named
         fetch = { count: bound(node.count), ...(node.offset && { offset: bound(node.offset) }) };
         break;
       default:
-        return unsupported("relation " + node.kind);
+        if (!resolve) return unsupported("relation " + node.kind);
+        source = resolve(node);
+        result = source.fields.map(({ type }, index) => ({ kind: "field", type, index }));
     }
     const emit = common?.emitKind;
     return emit?.case === "emit" ? emit.value.outputMapping.map(index => result[index]) : result;
   }
-  const output = visit(root.input);
-  if (!output.length) unsupported("empty root projection");
-  const aliases = new Set<string>();
-  const projection = output.map((expression, i) => {
-    const name = identifier(root.names[i]);
-    if (aliases.has(name)) unsupported("duplicate output name " + name);
-    aliases.add(name);
-    return { name, expression };
+  // Output expressions can reference the same earlier projection many times.
+  // A shared boolean subexpression needs one nullability check per block.
+  const nulls = new Map<QueryExpression, boolean>();
+  function nullable(expr: QueryExpression): boolean {
+    if (expr.kind === "field") return source.fields[expr.index].nullable;
+    if (expr.kind === "literal") return expr.value === null;
+    if (expr.name === "is_null" || expr.name === "is_not_null") return false;
+    const known = nulls.get(expr);
+    if (known !== undefined) return known;
+    const value = expr.args.some(nullable);
+    nulls.set(expr, value);
+    return value;
+  }
+
+  const projection = visit(relation);
+  if (!projection.length) unsupported(aliases ? "empty root projection" : "empty input projection");
+  const names = new Set<string>();
+  const fields = projection.map((expression, i) => {
+    const name = aliases ? identifier(aliases[i]) : "c" + i;
+    if (names.has(name)) unsupported("duplicate output name " + name);
+    names.add(name);
+    return { name, type: expression.type, nullable: nullable(expression) };
   });
-  return { table, fields, filters, projection, orderBy, ...(fetch && { fetch }) };
+  return { kind: "select", input: source, fields, filters, projection, orderBy, ...(fetch && { fetch }) };
 }

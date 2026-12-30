@@ -78,8 +78,69 @@ console.log(query.table, query.fields, planToSql(bytes));
 Pass `query` and a table resolver to
 [`fromSubstrait` in Velox](https://github.com/Lakehouse-Typescript/velox-typescript/blob/main/docs/SUBSTRAIT.md).
 The resolver receives the table name segments and source fields. It returns
-a plan such as an Arrow scan. The compiler and the SQL renderer accept the
-same flat query subset described below.
+a plan such as an Arrow scan. For several inputs or a grouped report, use
+`compileRelationalQuery` to bind each side independently.
+
+## Join tables and group results
+
+This plan reports the number of paid adjustments and the total adjustment
+in cents for each city. A left join keeps cities with zero matches. The
+key combines city and trip ID, so different cities can reuse the same ID.
+Field indexes in the join condition count all left columns first.
+
+```ts
+import {
+  aggregate, aggregateCall, booleanType, compileRelationalQuery, declareFunctions,
+  encodePlan, fieldReference as col, i64Type, join, namedStruct, namedTableRead,
+  planFromRoots, planToSql, scalarFunction, stringType,
+} from "substrait";
+
+const key = [{ name: "city", type: stringType() }, { name: "trip", type: i64Type() }];
+const rides = namedTableRead(["rides"], namedStruct(key));
+const adjustments = namedTableRead(["adjustments"], namedStruct([
+  ...key, { name: "cents", type: i64Type("nullable") },
+]));
+const functions = declareFunctions([
+  { anchor: 1, urn: "extension:io.substrait:functions_comparison", name: "equal:string_string" },
+  { anchor: 2, urn: "extension:io.substrait:functions_comparison", name: "equal:i64_i64" },
+  { anchor: 3, urn: "extension:io.substrait:functions_boolean", name: "and:bool_bool" },
+  { anchor: 4, urn: "extension:io.substrait:functions_aggregate_generic", name: "count:any" },
+  { anchor: 5, urn: "extension:io.substrait:functions_arithmetic", name: "sum:i64" },
+]);
+const condition = scalarFunction(3, [
+  scalarFunction(1, [col(0), col(2)], booleanType()),
+  scalarFunction(2, [col(1), col(3)], booleanType()),
+], booleanType());
+const report = aggregate(join(rides, adjustments, condition, "left"), {
+  groupings: [[0]],
+  groupingExpressions: [col(0)],
+  measures: [
+    aggregateCall(4, [col(4)], i64Type()),
+    aggregateCall(5, [col(4)], i64Type("nullable")),
+  ],
+});
+const bytes = encodePlan(planFromRoots([
+  { input: report, names: ["city", "paid", "total_cents"] },
+], functions));
+console.log(compileRelationalQuery(bytes).fields);
+console.log(planToSql(bytes));
+```
+
+`compileRelationalQuery` accepts documents and binary plans. Its root
+`select` carries the result names and types. Each selection evaluates filters,
+ordering and a bounded page before projecting the requested columns. Field
+indexes refer to the immediate input. Join keys use separate left and right
+indexes, and the combined output keeps left fields followed by right fields.
+Each relation applies its emit mapping before the parent binds its columns.
+
+Use inner or left joins with one or more same-type field equalities joined by
+`and`. Each field pairs with one key on the other side. NULL keys follow SQL
+equality rules. Group on distinct fields in one set or use a global aggregate.
+`aggregateCall` builds an initial-to-result measure. Use `count` with zero
+arguments to count rows, or `count:any` with one field to count present values.
+Counts and signed integer sums use i64. Integer minima and maxima keep their
+input width. Sums and extrema return NULL for an empty group. Preserve exact
+wide values by using `bigint` and choosing inputs with sums in signed i64 range.
 
 ## Run a plan as SQL
 

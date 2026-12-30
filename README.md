@@ -2,7 +2,7 @@
 
 Build a query plan in TypeScript or JavaScript, validate it and send it to another engine as Protobuf bytes or JSON. The generated bindings follow Substrait v0.109.1.
 
-Node.js 22.15+ · [`substrait` on npm](https://www.npmjs.com/package/substrait) · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/substrait/blob/main/FEATURES.md) · [Plan builders and validation](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
+Node.js 22.15+ · [`substrait` on npm](https://www.npmjs.com/package/substrait) · [Quick start](#quick-start) · [Next step](#execute-one-plan-in-two-engines) · [Features](https://github.com/Lakehouse-Typescript/substrait/blob/main/FEATURES.md) · [Plan builders and validation](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
 
 <a id="quickstart"></a>
 
@@ -58,5 +58,9 @@ Once you have the bytes, you can use them in three ways.
 ## Validation
 
 Use `validatePlan` to check field references, conditions and output names. The [bounded fetch example](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#validate-a-bounded-fetch) shows how to verify that a plan returns the expected columns.
+
+## Execute one plan in two engines
+
+The [portable orders example](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/portable-orders.md) submits the same plan and Arrow file to Velox and DataFusion. Compare the order IDs page by page to check the filter and ordering together.
 
 [Run a plan as SQL](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#run-a-plan-as-sql) · [Types and relations](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#types-expressions-and-relations) · [Protobuf JSON](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#protobuf-json) · [Development](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#development)

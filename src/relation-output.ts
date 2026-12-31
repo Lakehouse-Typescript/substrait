@@ -25,7 +25,12 @@ export function retainedJoinInput(type: JoinType | undefined) {
   }
 }
 
-/** Count top-level fields after emit. A width of zero is distinct from an unknown width. */
+/** A missing width is unknown, even when the other input has zero fields. */
+function addWidths(left: number | undefined, right: number | undefined): number | undefined {
+  return left === undefined || right === undefined ? undefined : left + right;
+}
+
+/** Count top-level fields after emit. */
 function projectedWidth(input: RelationNode): number | undefined {
   const widths = new Map<RelationNode, number | undefined>();
   function width(node: RelationNode): number | undefined {
@@ -50,10 +55,7 @@ function projectedWidth(input: RelationNode): number | undefined {
       case "filter":
       case "sort":
       case "fetch": return width(node.input);
-      case "project": {
-        const count = width(node.input);
-        return count === undefined ? undefined : count + node.expressions.length;
-      }
+      case "project": return addWidths(width(node.input), node.expressions.length);
       case "join":
       case "cross": {
         if (node.kind === "join") {
@@ -62,13 +64,10 @@ function projectedWidth(input: RelationNode): number | undefined {
           }
           const retained = retainedJoinInput(node.joinType);
           if (retained) {
-            const count = width(node[retained.side]);
-            return count === undefined ? undefined : count + Number(retained.mark);
+            return addWidths(width(node[retained.side]), Number(retained.mark));
           }
         }
-        const left = width(node.left);
-        const right = width(node.right);
-        return left === undefined || right === undefined ? undefined : left + right;
+        return addWidths(width(node.left), width(node.right));
       }
       case "set":
         // All set inputs have the same width, even if one is an opaque relation.

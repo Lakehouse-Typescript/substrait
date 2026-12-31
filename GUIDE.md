@@ -155,6 +155,11 @@ const sparkSql = planToSql(restored, { dialect: "spark" });
 
 The default uses ANSI double-quoted identifiers. Spark mode uses backticks and Spark string escaping. Both preserve field ordinals, emit mappings, root aliases and explicit null ordering.
 
+When several expressions use the same projected condition, `planToSql` can
+name it in a nested `SELECT`. Later projections, filters and sort keys then
+reference that column. This keeps the SQL compact as projections build on
+each other. The result still uses the names from the plan root.
+
 Start with one named table and a flat schema of booleans, signed integers or strings. Apply filters and projections, one sort and one bounded fetch. Projections can select or reorder fields after the fetch. For conditions, declare the standard Substrait comparison functions (`equal`, `not_equal`, `lt`, `lte`, `gt`, `gte`, `is_null`, `is_not_null`) or boolean functions (`and`, `or`, `not`) with their extension URNs. Use matching operand types and literal nonnegative i32 or i64 row counts within JavaScript’s safe integer range.
 
 `planToSql` runs `assertValidPlan` first. A `TypeError` identifies features outside this subset. With built Iceberg SQL and DataFusion sibling checkouts, run `npm run test:sql` to compare the ordered rows from the binary plans on both engines.

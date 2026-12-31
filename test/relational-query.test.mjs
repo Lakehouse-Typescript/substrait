@@ -18,6 +18,7 @@ const functions = [
   ["comparison", "is_null:any"], ["comparison", "equal"], ["boolean", "and"],
   ["arithmetic", "sum"], ["arithmetic", "min:i32"], ["arithmetic", "sum:i32"],
   ["custom", "sum:i64"], ["arithmetic", "avg:i64"],
+  ["boolean", "or:bool_bool"],
 ].map(([family, name], i) => ({ anchor: i + 1, urn: "extension:io.substrait:functions_" + family, name }));
 const declarations = declareFunctions(functions);
 const table = (name, ...fields) => namedTableRead([name], namedStruct(fields.map(([name, type]) => ({ name, type }))));
@@ -203,4 +204,64 @@ test("shared boolean projections retain the same binding at every depth", () => 
   const result = compileRelationalQuery(encodePlan(plan(input, ["ok"])));
   assert.deepEqual(result.fields, [{ name: "ok", type: "bool", nullable: false }]);
   assert.equal(result.projection[0].args[0], result.projection[0].args[1]);
+});
+
+test("repeating the same nullable operand in AND or OR keeps a flat SELECT", () => {
+  const ordered = sort(sales, [sortField(field(0)), sortField(field(2))]);
+  let input = project(ordered, [call(4, field(3), literalI64(0n))], { common: emitFields([4]) });
+  const expected = planToSql(plan(input, ["ok"]));
+  for (const anchor of [3, 19, 3, 19]) {
+    input = project(input, [call(anchor, field(0), field(0))], { common: emitFields([1]) });
+  }
+  const bytes = encodePlan(plan(input, ["ok"]));
+  assert.equal(planToSql(bytes), expected);
+  assert.deepEqual(run(bytes).map(row => row.ok), [1n, 1n, 1n, 1n, 0n, 1n, null]);
+});
+
+test("SQL reuses projected conditions in branching expressions without doubling at each step", () => {
+  const active = call(4, field(3), literalI64(0n));
+  let input = project(window, [active], { common: emitFields([4, 0, 2]) });
+  function extend(repetitions) {
+    for (let i = 0; i < repetitions; i++) {
+      const condition = call(19, call(3, field(0), since), call(3, field(0), until));
+      input = project(input, [condition], { common: emitFields([3, 1, 2]) });
+    }
+    return planToSql(encodePlan(plan(input, ["ok", "city", "at"]))).length;
+  }
+  const six = extend(6);
+  const ordered = sort(input, [sortField(field(0), "descending-null-last"), sortField(field(2))]);
+  const bytes = encodePlan(planFromRoots([projectNamed(ordered, [
+    { name: "city", expression: field(1) }, { name: "ok", expression: field(0) },
+  ])], declarations));
+  const expected = [
+    { city: "A", ok: 1n }, { city: "B", ok: 1n }, { city: "A", ok: 1n },
+    { city: "B", ok: 0n }, { city: "C", ok: null },
+  ];
+  assert.deepEqual(run(bytes), expected);
+  assert.deepEqual(run(bytes, "spark"), expected);
+  const twelve = extend(6);
+  assert.ok(twelve < 3 * six, `SQL grew from ${six} to ${twelve} characters`);
+});
+
+test("shared join predicates keep both cents columns, the filter, hidden sort keys and page", () => {
+  const tagged = project(linked, [call(11, field(3)), call(11, field(6))]);
+  const combined = project(tagged, [call(19, field(7), field(8))]);
+  const ordered = sort(filter(combined, field(9)), [sortField(field(2)), sortField(field(0))]);
+  const page = fetch(ordered, { count: literalI32(2), offset: literalI32(1) });
+  const doc = planFromRoots([projectNamed(page, [
+    { name: "c0", expression: field(3) }, { name: "c1", expression: field(6) },
+    { name: "no_sale", expression: field(7) }, { name: "no_credit", expression: field(8) },
+    { name: "missing", expression: field(9) }, { name: "city", expression: field(0) },
+  ])], declarations);
+  const bytes = encodePlan(doc);
+  const sql = planToSql(bytes);
+  assert.equal(sql, planToSql(doc));
+  assert.equal(sql.match(/ IS NULL/g).length, 2);
+  assert.equal(sql.match(/ OR /g).length, 1);
+  const expected = [
+    { c0: 2n, c1: null, no_sale: 0n, no_credit: 1n, missing: 1n, city: "B" },
+    { c0: null, c1: null, no_sale: 1n, no_credit: 1n, missing: 1n, city: "C" },
+  ];
+  assert.deepEqual(run(doc), expected);
+  assert.deepEqual(run(bytes, "spark"), expected);
 });

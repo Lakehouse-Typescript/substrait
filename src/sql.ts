@@ -18,6 +18,53 @@ const comparisons = new Map([
   ["equal", "="], ["not_equal", "<>"], ["gt", ">"], ["gte", ">="], ["lt", "<"], ["lte", "<="],
 ]);
 
+type Call = Extract<QueryExpression, { kind: "call" }>;
+type Render = (expr: QueryExpression) => string;
+
+// A projected value ANDed or ORed with itself is unchanged, including NULL.
+function operands({ name, args }: Call) {
+  if ((name === "and" || name === "or") && args.length > 1 && args.every(arg => arg === args[0])) {
+    return [args[0]];
+  }
+  return args;
+}
+
+// Binding preserves the identity of earlier projections. Visit each call once
+// and put dependencies before their consumers, even across SELECT/WHERE/ORDER BY.
+function projectionLevels(node: QuerySelect) {
+  const calls = new Map<Call, { shared: boolean; level: number }>();
+  function visit(expr: QueryExpression) {
+    if (expr.kind !== "call") {
+      return;
+    }
+    const known = calls.get(expr);
+    if (known) {
+      known.shared = true;
+      return;
+    }
+    operands(expr).forEach(visit);
+    calls.set(expr, { shared: false, level: 0 });
+  }
+  node.projection.forEach(visit);
+  node.filters.forEach(visit);
+  node.orderBy.forEach(key => visit(key.expression));
+
+  // Only repeated calls need an alias. Independent calls can share a SELECT.
+  let depth = 0;
+  for (const [expr, info] of calls) {
+    for (const arg of expr.args) {
+      if (arg.kind === "call") {
+        info.level = Math.max(info.level, calls.get(arg)!.level);
+      }
+    }
+    if (info.shared) {
+      info.level++;
+      depth = Math.max(depth, info.level);
+    }
+  }
+  return { calls, depth };
+}
+
 /** Render a bound relational plan with the same field bindings used by native engines. */
 export function planToSql(plan: PlanDocument | Uint8Array, { dialect = "ansi" }: PlanSqlOptions = {}): string {
   let query: QuerySelect;
@@ -32,7 +79,7 @@ export function planToSql(plan: PlanDocument | Uint8Array, { dialect = "ansi" }:
   const quote = dialect === "ansi" ? '"' : "`";
   const identifier = (name: string) => quote + name.replaceAll(quote, quote + quote) + quote;
 
-  function render(expr: QueryExpression, ref: (index: number) => string): string {
+  function render(expr: QueryExpression, ref: (index: number) => string, child: Render): string {
     if (expr.kind === "field") return ref(expr.index);
     if (expr.kind === "literal") {
       if (expr.value === null) return "CAST(NULL AS " + types[expr.type] + ")";
@@ -43,15 +90,21 @@ export function planToSql(plan: PlanDocument | Uint8Array, { dialect = "ansi" }:
       }
       return "CAST(" + expr.value + " AS " + types[expr.type] + ")";
     }
-    const { name, args } = expr;
+    const { name } = expr;
+    const args = operands(expr);
     switch (name) {
-      case "is_null": return "(" + render(args[0], ref) + " IS NULL)";
-      case "is_not_null": return "(" + render(args[0], ref) + " IS NOT NULL)";
-      case "not": return "(NOT " + render(args[0], ref) + ")";
+      case "is_null": return "(" + child(args[0]) + " IS NULL)";
+      case "is_not_null": return "(" + child(args[0]) + " IS NOT NULL)";
+      case "not": return "(NOT " + child(args[0]) + ")";
       case "and": case "or":
-        if (!args.length) return name === "and" ? "TRUE" : "FALSE";
-        return "(" + args.map(arg => render(arg, ref)).join(name === "and" ? " AND " : " OR ") + ")";
-      default: return "(" + render(args[0], ref) + " " + comparisons.get(name) + " " + render(args[1], ref) + ")";
+        if (!args.length) {
+          return name === "and" ? "TRUE" : "FALSE";
+        }
+        if (args.length === 1) {
+          return child(args[0]);
+        }
+        return "(" + args.map(child).join(name === "and" ? " AND " : " OR ") + ")";
+      default: return "(" + child(args[0]) + " " + comparisons.get(name) + " " + child(args[1]) + ")";
     }
   }
 
@@ -90,12 +143,34 @@ export function planToSql(plan: PlanDocument | Uint8Array, { dialect = "ansi" }:
       });
       return select([...groups, ...measures]) + sql + (groups.length ? " GROUP BY " + groups.join(", ") : "");
     }
-    const { filters, fetch } = node;
-    const expression = (expr: QueryExpression) => render(expr, ref);
-    const order = node.orderBy.map(({ expression: expr, direction }) => expression(expr) + " " + directions[direction]);
-    return select(node.projection.map(expression)) + sql +
-      (filters.length ? " WHERE " + filters.map(expression).join(" AND ") : "") +
-      (order.length ? " ORDER BY " + order.join(", ") : "") +
+    const { calls, depth } = projectionLevels(node);
+    const { projection, filters, orderBy, fetch } = node;
+    function layer(level: number, outputs?: Map<QueryExpression, string>): string {
+      // Request only columns used by this layer. All input ordinals, including
+      // equally named join keys, get fresh aliases before crossing a boundary.
+      const inputs = new Map<QueryExpression, string>();
+      function expression(expr: QueryExpression): string {
+        const info = expr.kind === "call" ? calls.get(expr) : undefined;
+        if (level && (expr.kind === "field" || (info?.shared && info.level <= level))) {
+          let alias = inputs.get(expr);
+          if (!alias) {
+            alias = identifier("c" + inputs.size);
+            inputs.set(expr, alias);
+          }
+          return "src." + alias;
+        }
+        return render(expr, ref, expression);
+      }
+
+      const columns = outputs
+        ? "SELECT " + Array.from(outputs, ([expr, alias]) => expression(expr) + " AS " + alias).join(", ") + " FROM "
+        : select(projection.map(expression));
+      const where = !outputs && filters.length ? " WHERE " + filters.map(expression).join(" AND ") : "";
+      const order = outputs ? [] : orderBy.map(key => expression(key.expression) + " " + directions[key.direction]);
+      const input = level ? "(" + layer(level - 1, inputs) + ") AS src" : sql;
+      return columns + input + where + (order.length ? " ORDER BY " + order.join(", ") : "");
+    }
+    return layer(depth) +
       (fetch ? " LIMIT " + fetch.count + (fetch.offset !== undefined ? " OFFSET " + fetch.offset : "") : "");
   }
 

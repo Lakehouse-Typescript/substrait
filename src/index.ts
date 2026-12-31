@@ -2,6 +2,7 @@ export * from "./types.js";
 export * from "./expressions.js";
 export * from "./extended-expression.js";
 export * from "./relations.js";
+export { projectNamed } from "./relation-output.js";
 export * from "./plan.js";
 export * from "./validation.js";
 export type { SubstraitJsonOptions } from "./proto-json.js";

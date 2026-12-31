@@ -10,11 +10,17 @@ Start with the [query plan](README.md#quickstart).
 behavior. Use `createPlan` and `planRoot` to add plan metadata, extensions,
 detached expressions, or detached relations.
 
-Substrait projects append expressions to their input fields. `projectNamed` computes
-the emit positions and root names together for flat results. Reads, filters, sorts,
-fetches, projects and explicit emit mappings supply their output width. Pass
-`{ inputWidth }` for other inputs. Use `project` and `emitFields` for custom
-mappings and supply depth-first names for nested results.
+Substrait projects append expressions to their input fields. `projectNamed` counts
+the top-level fields after projection and emit to locate the appended expressions.
+It infers this count for reads, filters, sorts, fetches, projects, aggregates,
+joins, cross products and set operations. Semi and anti joins keep one side.
+Mark joins also append a boolean field.
+
+Pass `{ inputWidth }` when the width is unknown, for example on a custom extension.
+If the supplied width disagrees with a known width, `projectNamed` throws a
+`RangeError`. A stale count could otherwise select an existing column under a new
+name. Use `project` and `emitFields` for custom mappings and supply depth-first
+names for nested results.
 
 ### Filter before selecting columns
 

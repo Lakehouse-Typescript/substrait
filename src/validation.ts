@@ -1,6 +1,6 @@
 import { expressionFromProto, expressionToProto, type Expression } from "./expressions.js";
 import type { PlanDocument, PlanRelation } from "./plan.js";
-import { relationCommon } from "./relation-output.js";
+import { relationCommon, retainedJoinInput } from "./relation-output.js";
 import { relationToProto, type RelationNode } from "./relations.js";
 import { namedStructFromProto, typeFromProto, type NamedStructNode, type SubstraitType } from "./types.js";
 import {
@@ -477,13 +477,13 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
 
   const applyEmit = (relation: RelationNode, types: OutputTypes | undefined, path: string): OutputTypes | undefined => {
     const common = relationCommon(relation);
-    if (common?.emitKind.case !== "emit" || !types) return types;
+    if (common?.emitKind.case !== "emit") return types;
     return common.emitKind.value.outputMapping.map((index, position) => {
-      if (!Number.isInteger(index) || index < 0 || index >= types.length) {
+      if (!Number.isInteger(index) || index < 0 || (types && index >= types.length)) {
         add("invalid-emit-index", path + ".common.emit[" + position + "]", "Emit index must reference a direct output field.");
         return undefined;
       }
-      return types[index];
+      return types?.[index];
     });
   };
 
@@ -569,13 +569,12 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
         output = input;
         if (relation.kind === "join") {
           visitCondition(relation.condition, path + ".condition", input);
-          switch (relation.joinType) {
-            case "left-semi":
-            case "left-anti": output = left; break;
-            case "right-semi":
-            case "right-anti": output = right; break;
-            case "left-mark": output = left && [...left, { kind: "bool", nullability: "nullable" }]; break;
-            case "right-mark": output = right && [...right, { kind: "bool", nullability: "nullable" }]; break;
+          const retained = retainedJoinInput(relation.joinType);
+          if (retained) {
+            output = retained.side === "left" ? left : right;
+            if (retained.mark && output) {
+              output = [...output, { kind: "bool", nullability: "nullable" }];
+            }
           }
           if (relation.postJoinFilter) visitCondition(relation.postJoinFilter, path + ".postJoinFilter", output);
         }
@@ -616,7 +615,7 @@ export function validatePlan(plan: PlanDocument): PlanValidationIssue[] {
       case "set": {
         if (relation.inputs.length < 2) add("set-input-count", path + ".inputs", "Set relation requires at least two inputs.");
         const inputs = relation.inputs.map((input, index) => child(input, "inputs[" + index + "]"));
-        output = inputs[0];
+        output = inputs.find(input => input !== undefined);
         inputs.forEach((input, index) => {
           if (output && input && output.length !== input.length) {
             add("set-field-count", path + ".inputs[" + index + "]", "Set inputs must have the same number of fields.");

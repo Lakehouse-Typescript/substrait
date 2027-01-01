@@ -214,7 +214,7 @@ same workflow for standalone expressions.
 ## Validation
 
 `validatePlan` returns path-specific issues. `assertValidPlan` throws a
-`PlanValidationError` when validation finds problems.
+`PlanValidationError` when validation reports an issue.
 Validation checks field references, boolean conditions, declared function
 anchors, emit mappings, and flattened root names for relations with known
 output schemas. Each grouping expression belongs to at least one grouping set.

@@ -42,11 +42,13 @@
     },
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "module-sync": "./dist/index.js"
     },
     "./proto": {
       "types": "./dist/proto/index.d.ts",
-      "import": "./dist/proto/index.js"
+      "import": "./dist/proto/index.js",
+      "module-sync": "./dist/proto/index.js"
     },
     "./package.json": "./package.json"
   },

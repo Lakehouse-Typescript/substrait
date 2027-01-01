@@ -1,10 +1,10 @@
 # Substrait features
 
-[Quick start](README.md#quickstart) · [substrait](README.md)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [Guide](GUIDE.md)
 
 ## Build query plans
 
-- Describe a named table, its field types and the expressions to evaluate over it.
+- Start with the table name and field types, then add expressions that select or transform those fields.
 - [Filter a table before selecting columns](GUIDE.md#filter-before-selecting-columns) and render the plan as ANSI or Spark SQL.
 - [Execute composite joins and grouped measures](GUIDE.md#join-tables-and-group-results) through a bound query tree or ANSI and Spark SQL.
 - Combine filters, joins and projections. Use `projectNamed` to select and name the output columns together.

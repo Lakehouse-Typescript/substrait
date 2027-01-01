@@ -2,17 +2,19 @@
 
 Build a query plan in TypeScript or JavaScript, validate it and send it to another engine as Protobuf bytes or JSON. The generated bindings follow Substrait v0.109.1.
 
-Node.js 22.15+ · [`substrait` on npm](https://www.npmjs.com/package/substrait) · [Quick start](#quick-start) · [Install from source](#install-from-source) · [Next step](#execute-one-plan-in-two-engines) · [Features](https://github.com/Lakehouse-Typescript/substrait/blob/main/FEATURES.md) · [Plan builders and validation](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
+Node.js 22.15+ · [`substrait` on npm](https://www.npmjs.com/package/substrait) · [Quick start](#quick-start) · [Install from source](#install-from-source) · [Execute one plan in two engines](#execute-one-plan-in-two-engines) · [Features](https://github.com/Lakehouse-Typescript/substrait/blob/main/FEATURES.md) · [Plan builders and validation](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE)
 
 <a id="quickstart"></a>
 
 ## Quick start
 
+Build and encode a plan that selects two columns using the schema of `analytics.events`. The table itself can stay on another machine.
+
 ```sh
 npm install substrait
 ```
 
-Save this as `example.mts` and run `node --experimental-strip-types example.mts`. It uses the schema of `analytics.events` to build and encode a plan that selects two columns. The table itself can stay on another machine.
+Save this as `example.mts` and run `node --experimental-strip-types example.mts`.
 
 ```ts
 import {
@@ -65,9 +67,13 @@ The [portable orders example](https://github.com/Lakehouse-Typescript/lakehouse-
 
 [Run a plan as SQL](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#run-a-plan-as-sql) · [Types and relations](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#types-expressions-and-relations) · [Protobuf JSON](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#protobuf-json) · [Development](https://github.com/Lakehouse-Typescript/substrait/blob/main/GUIDE.md#development)
 
+## Run the example locally
+
+From the repository root, run `npm run demo` after installing dependencies to try the [local example](examples/quickstart.mts). The decoded plan reports minor version `109`.
+
 ## Install from source
 
-From the repository root, install this checkout in a temporary project. The last command imports `decodePlan` from the archive and prints its name.
+Run these commands from the repository root to test the package in a temporary project. The final command prints `decodePlan`, confirming that the installed package exports it.
 
 ```sh
 npm install

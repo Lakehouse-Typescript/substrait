@@ -1,6 +1,6 @@
 # Substrait — Plan builders and validation
 
-[Project and setup](README.md)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [Features](FEATURES.md)
 
 ## Project columns
 

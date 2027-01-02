@@ -1,4 +1,4 @@
-# Substrait
+# Substrait - Build and validate portable query plans in TypeScript
 
 Build a query plan in TypeScript or JavaScript, validate it and send it to another engine as Protobuf bytes or JSON. The generated bindings follow Substrait v0.109.1.
 
